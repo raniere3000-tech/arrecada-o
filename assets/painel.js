@@ -3312,7 +3312,152 @@
     }
   }
   const pngDe = (cv) => new Promise((ok) => cv.toBlob(ok, "image/png"));
+
+  // ===== Apresentação de resultados (modelo "Novo_modelo_apresentacao.pptx"): slides 16:9 no padrão do modelo, com TABELAS
+  // EDITÁVEIS do PowerPoint (não imagens), preenchidas com o que está na tela de cada aba (mesmos números, filtros e dias).
+  // Medidas tiradas do modelo: título 30 pt #1A2740 em (0,6; 0,35); etiqueta #E7F0F6 no canto; rodapé com o logo "ae",
+  // "Superintendência … | Mês/Ano" e o número da página; tabelas Calibri 9–9,5 pt, cabeçalho #1A2740, linhas brancas e
+  // #F7FAFC, total #E7F0F6, bordas #DBE4EC, negativos #C2560C. Leste: cabeçalhos e números grandes em #16a5b8, números das
+  // tabelas em preto (como na tela).
+  const AP = { tit: "1A2740", cinza: "64748B", borda: "DBE4EC", zebra: "F7FAFC", total: "E7F0F6", neg: "C2560C", texto: "1F2D3D" };
+  let logoAe = null;
+  async function carregaLogoAe() {
+    if (logoAe) return logoAe;
+    const b = await (await fetch("assets/logo_ae.png?v=" + VERSAO_SITE)).blob();
+    logoAe = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+    return logoAe;
+  }
+  // lê uma tabela desenhada na tela: só as linhas visíveis, com o texto e a situação de cada célula
+  function lerTabelaTela(id) {
+    const t = $(id);
+    if (!t) return null;
+    const cab = t.tHead && t.tHead.rows.length ? [...t.tHead.rows[t.tHead.rows.length - 1].cells].map((c) => c.textContent.replace(/\s+/g, " ").trim()) : [];
+    const linhas = [];
+    for (const tb of t.tBodies) for (const tr of tb.rows) {
+      if (tr.hidden || tr.offsetParent === null && getComputedStyle(tr).display === "none") continue;
+      linhas.push({ total: tr.classList.contains("total"), desc: tr.classList.contains("desc"), det: tr.classList.contains("det") || tr.classList.contains("dg-sub"),
+        cells: [...tr.cells].map((c) => { const cs = getComputedStyle(c);
+          return { t: c.innerText.replace(/[▸▾]/g, "").replace(/\s+/g, " ").trim(), neg: c.classList.contains("neg"), rot: c.classList.contains("rot"), fundo: cs.backgroundColor, cor: cs.color }; }) });
+    }
+    return { cab, linhas };
+  }
+  const hexDe = (rgb) => { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(rgb || ""); if (!m || (m[4] !== undefined && +m[4] === 0)) return null; return [m[1], m[2], m[3]].map((x) => (+x).toString(16).padStart(2, "0")).join("").toUpperCase(); };
+  async function geraApresentacao() {
+    await carregaPptx();
+    const logo = await carregaLogoAe(), abaAntes = E.aba, leste = E.sups.length === 1 && E.sups[0] === "LESTE";
+    const corCab = leste ? "16A5B8" : AP.tit, corNum = leste ? "000000" : AP.texto, corKpi = leste ? "16A5B8" : AP.tit;
+    const mesLongo = `${opMesLongo(E.mes).charAt(0).toUpperCase()}${opMesLongo(E.mes).slice(1)}/${E.mes.slice(0, 4)}`;
+    const rodapeSup = `Superintendência ${E.sups.length ? E.sups.map(nomeSup).join(" + ") : "Interior + Leste"}`;
+    const ppt = new window.PptxGenJS();
+    ppt.layout = "LAYOUT_WIDE";
+    ppt.title = `Arrecadação — ${filtroTexto()} — ${C.rotuloMes(E.mes)}`;
+    const F = "Calibri";
+    const novo = (titulo, etiqueta) => {
+      const s = ppt.addSlide();
+      s.background = { color: "FFFFFF" };
+      s.addText(titulo, { x: 0.6, y: 0.35, w: etiqueta ? 8.8 : 9.4, h: 0.75, fontFace: F, fontSize: 30, bold: true, color: AP.tit, valign: "middle", margin: 0, fit: "shrink" });
+      if (etiqueta) s.addText(etiqueta, { x: 9.53, y: 0.5, w: 3.2, h: 0.45, shape: ppt.ShapeType.roundRect, rectRadius: 0.2, fill: { color: AP.total }, line: { color: AP.total },
+        fontFace: F, fontSize: 12, bold: true, color: AP.tit, align: "center", valign: "middle" });
+      s.addImage({ data: logo, x: 0.6, y: 6.93, w: 0.71, h: 0.35 });
+      s.addText(`${rodapeSup}  |  ${mesLongo}`, { x: 4.2, y: 6.95, w: 5.0, h: 0.3, fontFace: F, fontSize: 11, color: AP.cinza, align: "center", valign: "middle", margin: 0 });
+      s.slideNumber = { x: 12.0, y: 6.95, w: 0.73, h: 0.3, fontFace: F, fontSize: 11, color: AP.cinza, align: "right" };
+      return s;
+    };
+    const subtitulo = (s, t, y, x = 0.6, w = 6.0) => s.addText(t, { x, y, w, h: 0.3, fontFace: F, fontSize: 14, bold: true, color: AP.tit, valign: "middle", margin: 0 });
+    // tabela editável no padrão do modelo; op: x, y, w, colW, hMax (altura disponível), rowH (preferida), fs, fsCab, negrito (rótulos em negrito),
+    // centro (índices de colunas centralizadas), calor (usa as cores das células da tela: Escada)
+    function tabela(s, T, op) {
+      const n = T.linhas.length + 1, rowH = Math.min(op.rowH, op.hMax / n);
+      const fs = op.fs || (rowH >= 0.25 ? 9.5 : rowH >= 0.19 ? 9 : rowH >= 0.16 ? 8 : 7.5), fsCab = op.fsCab || fs;
+      const borda = { type: "solid", pt: 0.75, color: AP.borda };
+      const cabRow = T.cab.map((t, j) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: corCab }, align: j === 0 ? "left" : "center", fontSize: fsCab } }));
+      const corpo = T.linhas.map((l, i) => l.cells.map((c, j) => {
+        const fundo = l.total ? AP.total : op.calor && hexDe(c.fundo) && !["FFFFFF", AP.zebra].includes(hexDe(c.fundo)) ? hexDe(c.fundo) : i % 2 ? AP.zebra : "FFFFFF";
+        const cor = c.neg ? AP.neg : op.calor && hexDe(c.cor) && hexDe(c.fundo) && !["FFFFFF", AP.zebra].includes(hexDe(c.fundo)) ? hexDe(c.cor) : corNum;
+        const rotulo = j === 0 && (c.rot || isNaN(Number(c.t.replace(/[.,%\-]/g, ""))));
+        return { text: (j === 0 && l.det ? "    " : "") + c.t, options: { fill: { color: fundo }, color: cor, bold: l.total || (rotulo && op.negrito && !l.det), italic: l.desc,
+          align: (op.centro || []).includes(j) ? "center" : j === 0 ? "left" : "right" } };
+      }));
+      s.addTable([cabRow, ...corpo], { x: op.x, y: op.y, w: op.w, colW: op.colW, rowH, fontFace: F, fontSize: fs, color: corNum, border: borda, valign: "middle", margin: [0, 0.06, 0, 0.06], autoPage: false });
+      return op.y + rowH * n;
+    }
+    const colMeses = (T, w, primeira) => { const k = Math.max(1, T.cab.length - 1); return [primeira, ...Array(k).fill((w - primeira) / k)]; };
+    const etqDias = `dias úteis ${rotuloDias()} de cada mês`;
+    try {
+      // ---- 1) Resumo ----
+      mostraAba("resumo"); await quadro();
+      let s = novo("Arrecadação Diária — Resumo");
+      const sub = [`Superintendência: ${supsTexto()}`, E.cidades.length ? `Cidade: ${E.cidades.join(", ")}` : "", E.grupos.length ? `Subcategoria: ${E.grupos.join(", ")}` : "",
+        `Mês: ${C.rotuloMes(E.mes)}`, E.verOrcado ? `Orçado: ${fonteAtiva(E.mes) === DIGITADO ? "digitado" : fonteAtiva(E.mes)}` : ""].filter(Boolean).join(" · ");
+      s.addText(sub, { x: 0.6, y: 1.12, w: 7.0, h: 0.3, fontFace: F, fontSize: 12, color: AP.cinza, valign: "middle", margin: 0 });
+      const cal = C.calendario(E.mes), x0 = Math.min(7.6, 12.73 - cal.uteis * 0.25);
+      for (let k = 1; k <= cal.uteis; k++) {
+        const on = !!(E.sel & (1 << k));
+        s.addText(String(k), { x: x0 + (k - 1) * 0.25, y: 1.16, w: 0.2, h: 0.2, shape: ppt.ShapeType.roundRect, rectRadius: 0.04, fill: { color: on ? (leste ? "16A5B8" : AP.tit) : AP.borda },
+          line: { color: on ? (leste ? "16A5B8" : AP.tit) : AP.borda }, fontFace: F, fontSize: 8, bold: true, color: on ? "FFFFFF" : AP.cinza, align: "center", valign: "middle", margin: 0 });
+      }
+      const kpis = [...$("kpis").querySelectorAll(".kpi")].slice(0, 5);
+      kpis.forEach((k, i) => {
+        const x = 0.6 + i * 2.456, val = k.querySelector("b"), neg = !!val.querySelector(".neg") || val.classList.contains("neg");
+        s.addShape(ppt.ShapeType.roundRect, { x, y: 1.5, w: 2.306, h: 1.18, rectRadius: 0.08, fill: { color: AP.zebra }, line: { color: AP.borda, width: 0.75 } });
+        s.addText(k.querySelector("span").textContent.toUpperCase(), { x: x + 0.18, y: 1.62, w: 1.946, h: 0.3, fontFace: F, fontSize: 10, bold: true, color: AP.cinza, margin: 0, valign: "middle" });
+        s.addText(val.textContent.trim(), { x: x + 0.18, y: 1.9, w: 1.946, h: 0.38, fontFace: F, fontSize: 22, bold: true, color: neg ? AP.neg : corKpi, margin: 0, valign: "middle" });
+        s.addText(k.querySelector("small").textContent.trim(), { x: x + 0.18, y: 2.3, w: 1.946, h: 0.25, fontFace: F, fontSize: 9.5, color: AP.cinza, margin: 0, valign: "top", fit: "shrink" });
+      });
+      subtitulo(s, $("tituloOrc").textContent, 2.76, 0.6, 4.6);
+      tabela(s, lerTabelaTela("tOrc"), { x: 0.6, y: 3.04, w: 4.267, colW: [0.86, 0.43, 0.742, 0.835, 0.797, 0.603], hMax: 3.2, rowH: 0.2, fs: 9, centro: [1] });
+      [["tCli", "Clientes pagantes", 5.34], ["tCon", "Contas pagas", 7.82], ["tTic", "Ticket médio", 10.3]].forEach(([id, t, x]) => {
+        subtitulo(s, t, 2.76, x, 2.4);
+        tabela(s, lerTabelaTela(id), { x, y: 3.04, w: 2.39, colW: [0.5, 0.63, 0.63, 0.63], hMax: 3.2, rowH: 0.212, fs: 9, fsCab: 8.5, centro: [0] });
+      });
+      // previsão de fechamento: projeção pelos dias úteis restantes (a padrão do painel)
+      const d = E.res.dados, tot = C.totalDoMes(d, idxMes(E.mes), marcas(), selCalc()), fr = C.fracaoDiasRestantes(d, E.mes, marcas(), selCalc(), () => "T").fr.get("T");
+      if (fr > 0) s.addText([{ text: "Previsão de fechamento: ", options: { color: AP.cinza } }, { text: `R$ ${fmt(tot.valor / fr / 1e6, 2)} Mi`, options: { bold: true, color: corKpi } }],
+        { x: 0.6, y: 6.35, w: 6.0, h: 0.3, fontFace: F, fontSize: 12, margin: 0, valign: "middle" });
+      // ---- 2) Subcategoria ----
+      mostraAba("subcategoria"); await quadro();
+      let T = lerTabelaTela("tSubValor");
+      s = novo("Arrecadação — Valor por Subcategoria", etqDias);
+      tabela(s, T, { x: 0.6, y: 1.3, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 5.45, rowH: 0.36, negrito: true });
+      s = novo("Arrecadação — Clientes Pagantes e Contas Pagas", etqDias);
+      subtitulo(s, "Clientes pagantes", 1.15);
+      T = lerTabelaTela("tSubCli"); let y = tabela(s, T, { x: 0.6, y: 1.5, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 2.45, rowH: 0.255, negrito: true });
+      subtitulo(s, "Contas pagas", y + 0.08);
+      T = lerTabelaTela("tSubCon"); tabela(s, T, { x: 0.6, y: y + 0.43, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 6.8 - (y + 0.43), rowH: 0.255, negrito: true });
+      // ---- 3) Perfil (as três tabelas num slide) ----
+      mostraAba("perfil"); await quadro();
+      s = novo("Arrecadação — Perfil de Pagamento", etqDias);
+      y = 1.15;
+      for (const [id, t] of [["tPerValor", "Valor arrecadado (R$)"], ["tPerCli", "Clientes pagantes"], ["tPerCon", "Contas pagas"]]) {
+        T = lerTabelaTela(id); subtitulo(s, t, y);
+        y = tabela(s, T, { x: 0.6, y: y + 0.33, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 1.48, rowH: 0.24, negrito: true }) + 0.1;
+      }
+      // ---- 4) Cidades: valor num slide; clientes e contas no outro ----
+      mostraAba("cidades"); await quadro();
+      T = lerTabelaTela("tCidValor");
+      s = novo("Arrecadação — Valor por Cidade", etqDias);
+      tabela(s, T, { x: 0.6, y: 1.3, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 5.45, rowH: 0.34 });
+      s = novo("Arrecadação — Clientes e Contas por Cidade", etqDias);
+      subtitulo(s, "Clientes pagantes", 1.15);
+      T = lerTabelaTela("tCidCli"); y = tabela(s, T, { x: 0.6, y: 1.48, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 2.55, rowH: 0.2 });
+      subtitulo(s, "Contas pagas", y + 0.06);
+      T = lerTabelaTela("tCidCon"); tabela(s, T, { x: 0.6, y: y + 0.39, w: 12.13, colW: colMeses(T, 12.13, 1.93), hMax: 6.8 - (y + 0.39), rowH: 0.2 });
+      // ---- 5) Escada (resumida como no PDF; cores das células como na tela) ----
+      document.body.classList.add("gerando-pdf");
+      mostraAba("escada"); await quadro();
+      T = lerTabelaTela("tEscada");
+      document.body.classList.remove("gerando-pdf");
+      s = novo("Arrecadação — Escada de Vencimentos", etqDias);
+      tabela(s, T, { x: 0.6, y: 1.3, w: 12.13, colW: colMeses(T, 12.13, 1.5), hMax: 5.45, rowH: 0.3, calor: true });
+      await ppt.writeFile({ fileName: `Apresentacao_resultados_arrecadacao_${filtroTexto("_")}_${E.mes}`.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_") + ".pptx" });
+      toast("Apresentação baixada: slides no padrão do modelo, com tabelas editáveis.");
+    } finally {
+      document.body.classList.remove("gerando-pdf");
+      mostraAba(abaAntes);
+    }
+  }
   async function prints(tipo) {
+    if (tipo === "apresentacao") { await geraApresentacao(); return; }
     const nomeParte = (aba, cv) => nomePrint(aba) + (cv.titulo ? "_" + cv.titulo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_") : "");
     if (PARTES_PRINT[tipo]) {                           // várias imagens: baixa todas (a área de transferência guarda uma só)
       const fotos = await comAbas(() => fotosDaAba(tipo));
