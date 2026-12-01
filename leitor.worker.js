@@ -303,10 +303,16 @@ async function leReceber(arq) {
 }
 // Cadastro: ligação → superintendência (nome do painel: LAGOS = Interior). Planilha (.xlsx) ou CSV (; , ou tab).
 // Matrícula repetida com superintendências diferentes: vale a 1ª e conta como divergente. Em branco ou "-": não entra.
-async function leCadastro(arq, mapa) {
-  let n = 0, divergentes = 0;
-  const guarda = (lig, sup) => {
+// TOTAL_ECO (economias da matrícula), quando existe, vai para `economias` (chaveLig → nº de economias): quadro de economias pagantes.
+const ixEco = (ch) => ch.map(C.chave).findIndex((c) => c.startsWith("TOTALECO"));
+async function leCadastro(arq, mapa, economias) {
+  let n = 0, divergentes = 0, comEco = 0;
+  const guarda = (lig, sup, eco) => {
     const l = C.ligacao(lig), x = R.supDoCadastro(sup);
+    if (l && eco != null && eco !== "") {
+      const k = C.chaveLig(l), v = typeof eco === "number" ? eco : C.numeroBR(String(eco).replace(/"/g, ""));
+      if (isFinite(v) && !economias.has(k)) { economias.set(k, v); comEco++; }
+    }
     if (!l || !x) return;
     const ja = mapa.get(l);
     if (ja === undefined) { mapa.set(l, x); n++; } else if (ja !== x) divergentes++;
@@ -318,21 +324,25 @@ async function leCadastro(arq, mapa) {
         sep = [";", "\t", ","].find((x) => linha.includes(x)) || ";";
         const ch = linha.split(sep).map(C.chave);
         if (!COLS_CAD_SUP.every((c) => ch.includes(c))) return;    // título antes do cabeçalho
-        idx = { lig: ch.indexOf("NUMLIGACAO"), sup: ch.indexOf("SUPERINTENDENCIA") };
+        idx = { lig: ch.indexOf("NUMLIGACAO"), sup: ch.indexOf("SUPERINTENDENCIA"), eco: ixEco(ch) };
         return;
       }
       const p = linha.split(sep);
-      guarda(String(p[idx.lig] || "").replace(/"/g, "").trim(), String(p[idx.sup] || "").replace(/"/g, ""));
+      guarda(String(p[idx.lig] || "").replace(/"/g, "").trim(), String(p[idx.sup] || "").replace(/"/g, ""), idx.eco >= 0 ? p[idx.eco] : null);
     }, () => {});
   } else if (arq.fluxo || arq.file.size > XLSX_GRANDE) {
     // planilha grande: linha a linha, sem montar a planilha na memória
-    await fxLinhas(arq, COLS_CAD_SUP, (l, ix) => { if (l[ix.NUMLIGACAO] != null) guarda(l[ix.NUMLIGACAO], l[ix.SUPERINTENDENCIA]); }, "Lendo cadastro (superintendência)");
+    let e = null;
+    await fxLinhas(arq, COLS_CAD_SUP, (l, ix, cab) => {
+      if (e === null) e = ixEco(cab || []);
+      if (l[ix.NUMLIGACAO] != null) guarda(l[ix.NUMLIGACAO], l[ix.SUPERINTENDENCIA], e >= 0 ? l[e] : null);
+    }, "Lendo cadastro (superintendência)");
   } else {
     const linhas = linhasDaAba(leLivro(await arq.file.arrayBuffer()), arq.aba);
-    const cab = achaCabecalho(linhas, COLS_CAD_SUP), { NUMLIGACAO: a, SUPERINTENDENCIA: b } = cab.idx;
-    for (let i = cab.i + 1; i < linhas.length; i++) { const l = linhas[i]; if (l && l[a] != null) guarda(l[a], l[b]); }
+    const cab = achaCabecalho(linhas, COLS_CAD_SUP), { NUMLIGACAO: a, SUPERINTENDENCIA: b } = cab.idx, e = ixEco(linhas[cab.i]);
+    for (let i = cab.i + 1; i < linhas.length; i++) { const l = linhas[i]; if (l && l[a] != null) guarda(l[a], l[b], e >= 0 ? l[e] : null); }
   }
-  return { n, divergentes };
+  return { n, divergentes, comEco };
 }
 async function leDesconto(arq, mapa) {
   const linhas = linhasDaAba(arq.livro || leLivro(await arq.file.arrayBuffer()), arq.aba);
@@ -621,7 +631,7 @@ async function processa(itens) {
     arquivos.push({ rel: item.rel, file: item.file, tamanho: item.file.size, ...info });
   }
 
-  const perfis = new Map(), perfisAtu = new Map(), descontos = new Map(), orcados = [], cadastro = new Map();
+  const perfis = new Map(), perfisAtu = new Map(), descontos = new Map(), orcados = [], cadastro = new Map(), economias = new Map();
   // perfil do cliente: o congelado (set/2026, o arquivo de sempre, lido também pelo BI) e o atualizado (planilha de perfil com
   // ATUALIZADO no nome, na pasta principal). Mais de um atualizado: vale o mais recente (data no nome ou de modificação).
   const ehAtu = (a) => a.tipo === "perfil" && C.chave(a.file.name).includes("ATUALIZADO");
@@ -632,8 +642,8 @@ async function processa(itens) {
     try {
       if (a.tipo === "cadastro") {
         avisa("progresso", { pct: 13, texto: `Lendo cadastro (superintendência): ${a.rel}` });
-        const r = await leCadastro(a, cadastro);
-        a.registros = r.n;
+        const r = await leCadastro(a, cadastro, economias);
+        a.registros = r.n; a.comEco = r.comEco;
         if (r.divergentes) a.motivo = `${r.divergentes} matrícula(s) repetida(s) com outra superintendência: vale a 1ª`;
       }
       if (a.tipo === "perfil") {
@@ -766,7 +776,7 @@ async function processa(itens) {
   fontes = { diarias: diarias.filter((a) => a.meses), acumuladas: acumuladas.filter((a) => a.meses), mesesDiaria };
   arquivosPasta = arquivos;
   avisa("progresso", { pct: 99, texto: "Montando as tabelas…" });
-  const dados = agregador.resultado(descontos);
+  const dados = agregador.resultado(descontos, economias);
   // cruzamento com o faturamento (só somas pequenas vão para a página)
   let cruzamento = null;
   if (exportsFat.length) {

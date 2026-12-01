@@ -1028,6 +1028,7 @@
     tabela(ids[0], [opcoes.titulo + " (R$)", ...cab.slice(1)], monta("valor", fmt, true));
     tabela(ids[1], cab, monta("clientes", fmt, false));
     tabela(ids[2], cab, monta("contas", fmt, false));
+    if (ids[3]) tabela(ids[3], cab, monta("economias", fmt, false));
   }
   // ----- dados do cadastro para as listas montadas aqui (o worker procura as matrículas nos arquivos de cadastro) -----
   const pedidosCad = new Map();
@@ -1088,8 +1089,13 @@
     return [...ordena(resto, ordem), ...fim];
   };
   function desenhaSubcategoria() {
-    tresTabelas(["tSubValor", "tSubCli", "tSubCon"], (c) => c.grupo, porOrdem(R.ORDEM_SUBCATEGORIAS, [R.SEM_CLASSIFICACAO]),
+    tresTabelas(["tSubValor", "tSubCli", "tSubCon", "tSubEco"], (c) => c.grupo, porOrdem(R.ORDEM_SUBCATEGORIAS, [R.SEM_CLASSIFICACAO]),
       { titulo: "Subcategoria", detalheDe: (c) => c.grupo + "\u0001" + c.detalhe });
+    // economias pagantes: soma do TOTAL_ECO (cadastro) das matrículas que pagaram; cobertura no mês escolhido (todas as SUPs)
+    const ei = E.res.dados.ecoInfo, mi = idxMes(E.mes), com = ei ? ei.com[mi] || 0 : 0, sem = ei ? ei.sem[mi] || 0 : 0;
+    $("ecoNota").textContent = !com ? "Sem a coluna TOTAL_ECO no cadastro da pasta: as economias ficam zeradas."
+      : `Soma do TOTAL_ECO do cadastro das matrículas pagantes. Em ${C.rotuloMes(E.mes)}, ${fmt(com)} matrícula(s) pagante(s) com TOTAL_ECO`
+        + (sem ? `; ${fmt(sem)} sem a matrícula no cadastro (não somam economias).` : " (todas).");
   }
   // Perfil do cliente: congelado (set/2026, o de sempre) ou atualizado (planilha com ATUALIZADO no nome). A escolha troca o
   // perfil de cada combinação (c.perfil) sem reler a pasta; vale para a aba Perfil, o Ranking de clientes, a tabela do BI,

@@ -322,12 +322,13 @@
     }
     // descontos: Map mês → Map ligação → valor do desconto (positivo). O desconto de cada ligação entra no mês da
     // REFERENCIA e só para ligações que pagaram no mês (como no BI), na combinação e no 1º dia útil em que pagou.
-    resultado(descontos) {
+    // economias: Map chaveLig → nº de economias (TOTAL_ECO do cadastro); sem ele, eco = 0 e semEco conta as ligações
+    resultado(descontos, economias) {
       if (this.parcial) { this.junta(this.parcial.exporta()); this.parcial = null; }
       const meses = [...this.meses.keys()].sort();
       const VD = colunas(["mi", "d", "c", "valor", "contas"]), VE = colunas(["mi", "d", "c", "v", "valor"]);
-      const CF = colunas(["mi", "ini", "len", "n", "desc"]), SE = colunas(["c", "m"]);
-      const descontoSemPagamento = {}, ultimoCredito = {}, entradas = [], descPorLig = [], pagamentos = [];
+      const CF = colunas(["mi", "ini", "len", "n", "desc", "eco"]), SE = colunas(["c", "m"]);
+      const descontoSemPagamento = {}, ultimoCredito = {}, ecoInfo = { com: [], sem: [] }, entradas = [], descPorLig = [], pagamentos = [];
       meses.forEach((mes, mi) => {
         const M = this.meses.get(mes);
         ultimoCredito[mes] = M.ultimoCredito;
@@ -356,6 +357,7 @@
         // (ex.: contas com contratos de perfis diferentes). Cada ligação vira uma "assinatura": a lista de
         // (combinação, dias em que pagou). Ligações com a mesma assinatura são somadas numa linha.
         const chaves = Float64Array.from(L.keys()).sort();
+        let nEco = 0, nSem = 0;
         const sigs = new Map();                        // chave da assinatura → { ent: [[c, máscara]], n, desc }
         for (let a = 0; a < chaves.length;) {
           const lig = Math.floor(chaves[a] / MAX_COMBOS);
@@ -366,25 +368,28 @@
           if (ent.length > 1) ent.sort((e1, e2) => primeiroDia(e1[1]) - primeiroDia(e2[1]) || e1[0] - e2[0]);
           const k = ent.length === 1 ? ent[0][0] * DIAS_MASK + ent[0][1] : ent.map((e) => e[0] + ":" + e[1]).join(",");
           let sg = sigs.get(k);
-          if (!sg) { sg = { ent, n: 0, desc: 0 }; sigs.set(k, sg); }
+          if (!sg) { sg = { ent, n: 0, desc: 0, eco: 0 }; sigs.set(k, sg); }
           sg.n++;
+          const eco = economias && economias.size ? economias.get(lig) : undefined;
+          if (eco !== undefined) { sg.eco += eco; nEco++; } else nSem++;
           const d = dm.get(lig);
           if (d) { sg.desc += d; dm.delete(lig); }
           a = b;
         }
+        ecoInfo.com[mi] = nEco; ecoInfo.sem[mi] = nSem;
         descPorLig[mi] = descMes;
         let semPag = 0;
         for (const v of dm.values()) semPag += v;
         if (semPag) descontoSemPagamento[mes] = semPag;
         for (const sg of sigs.values()) {
-          CF.add(mi, SE.tam(), sg.ent.length, sg.n, sg.desc);
+          CF.add(mi, SE.tam(), sg.ent.length, sg.n, sg.desc, sg.eco);
           for (const [c, m] of sg.ent) SE.add(c, m);
         }
       });
       this.meses = new Map();
       return {
         meses, combos: this.combos, VD: VD.fim(TIPOS_VD), VE: VE.fim(TIPOS_VE), CF: CF.fim(TIPOS_CF), SE: SE.fim(TIPOS_SE),
-        descontoSemPagamento, ultimoCredito,
+        descontoSemPagamento, ultimoCredito, ecoInfo,
         linhas: this.linhas, descartadas: this.descartadas, ultimaAtualizacao: this.ultimaAtualizacao,
         zonasSemSup: [...this.zonasSemSup.keys()], subSemClasse: [...this.subSemClasse.keys()],
         // fica no worker (não vai para a página): base dos rankings por ligação da aba Análise
@@ -395,7 +400,7 @@
   const TIPOS_VD = { mi: Uint8Array, d: Uint8Array, c: Uint16Array, valor: Float64Array, contas: Float64Array };
   const TIPOS_VE = { mi: Uint8Array, d: Uint8Array, c: Uint16Array, v: Uint16Array, valor: Float64Array };
   // CF: por mês × assinatura (SE[ini .. ini+len-1] = combinações e dias em que a ligação pagou): nº de ligações e o desconto delas
-  const TIPOS_CF = { mi: Uint8Array, ini: Uint32Array, len: Uint16Array, n: Uint32Array, desc: Float64Array };
+  const TIPOS_CF = { mi: Uint8Array, ini: Uint32Array, len: Uint16Array, n: Uint32Array, desc: Float64Array, eco: Float64Array };
   const TIPOS_SE = { c: Uint16Array, m: Uint32Array };
   const primeiroDia = (mask) => { for (let d = 1; d <= MAX_DIA; d++) if (mask & (1 << d)) return d; return 99; };
   const DIAS_MASK = 2 ** 24;
@@ -483,7 +488,7 @@
       let l = linhas.get(rot);
       if (!l) { l = new Map(); linhas.set(rot, l); }
       let c = l.get(mi);
-      if (!c) { c = { valor: 0, desconto: 0, contas: 0, clientes: 0 }; l.set(mi, c); }
+      if (!c) { c = { valor: 0, desconto: 0, contas: 0, clientes: 0, economias: 0 }; l.set(mi, c); }
       return c;
     };
     const V = dados.VD, F = dados.CF, S = dados.SE;
@@ -503,6 +508,7 @@
         if (vistos.includes(rot)) continue;
         const c = cel(rot, F.mi[i]);
         c.clientes += F.n[i];
+        if (F.eco) c.economias += F.eco[i];
         if (!vistos.length) { c.desconto -= F.desc[i]; c.valor -= F.desc[i]; }
         vistos.push(rot);
       }

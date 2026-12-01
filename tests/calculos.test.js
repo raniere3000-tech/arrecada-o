@@ -167,6 +167,20 @@ test("arquivos lidos separados e juntados: o mês do arquivo diário substitui o
   assert.equal(d.combos.length, 2);                            // Rio Bonito e São Gonçalo: mesma combinação reaproveitada
 });
 
+test("economias pagantes: soma o TOTAL_ECO do cadastro das ligações que pagaram", () => {
+  const a = new C.Agregador();
+  a.adiciona(linha(1, "01/10/2026", "10,00"));
+  a.adiciona(linha(1, "02/10/2026", "10,00"));                 // mesma ligação: economias contam uma vez
+  a.adiciona(linha(2, "02/10/2026", "10,00"));
+  a.adiciona(linha(3, "05/10/2026", "10,00"));                 // fora do cadastro: 0 economias
+  const d = a.resultado(new Map(), new Map([[1, 3], [2, 1], [9, 50]])), tudo = C.marcaCombos(d, {});
+  const t = C.totalDoMes(d, 0, tudo, C.mascaraAte(23, true));
+  assert.equal(t.clientes, 3);
+  assert.equal(t.economias, 4);
+  assert.equal(d.ecoInfo.com[0], 2); assert.equal(d.ecoInfo.sem[0], 1);
+  assert.equal(C.totalDoMes(d, 0, tudo, C.mascaraAte(1, true)).economias, 3);   // até o dia útil 1: só a ligação 1
+});
+
 test("a mesma ligação em dois arquivos do mês conta uma vez como cliente", () => {
   const x = new C.LeituraArquivo(), y = new C.LeituraArquivo();
   x.adiciona(linha(1, "01/10/2026", "10,00"));
