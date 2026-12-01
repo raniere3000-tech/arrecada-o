@@ -3126,9 +3126,8 @@
     if (E.res) { opChaveTop = ""; desenha(); }
   });
 
-  // PDF: "tela" = como está; "fp" = fechamento (até o dia útil anterior ao maior dia marcado) + parcial (os dias marcados, com
-  // o maior deles = o dia útil atual) da superintendência do filtro (pagamentos de dias posteriores na pasta não entram); "fp2" = os dois para o Interior e para a Leste (4 partes: fechamento Interior,
-  // fechamento Leste, parcial Interior, parcial Leste). Cada página leva a faixa com o tipo e a superintendência.
+  // PDF: "tela" = como está; "fp" = fechamento da superintendência do filtro; "fp2"/"pp2" = fechamento/parcial do Interior e da
+  // Leste com página inicial. Todos nos dias úteis marcados no seletor. Cada página leva a faixa com o tipo e a superintendência.
   const menuPdf = $("menuPdf");
   const fechaMenuPdf = () => { menuPdf.hidden = true; $("btnPdf").setAttribute("aria-expanded", "false"); };
   $("btnPdf").addEventListener("click", (e) => { e.stopPropagation(); menuPdf.hidden = !menuPdf.hidden; $("btnPdf").setAttribute("aria-expanded", String(!menuPdf.hidden)); });
@@ -3161,17 +3160,17 @@
   async function geraPdf(modo) {
     if (!window.jspdf || !window.html2canvas) { toast("As bibliotecas do PDF ainda estão carregando; tente de novo.", true); return; }
     const btn = $("btnPdf"), abaAntes = E.aba, antes = { sel: E.sel, sups: E.sups, cidades: E.cidades };
-    // partes do arquivo: [tipo, superintendências, máscara dos dias]
-    // o dia útil atual é o maior dia útil marcado no seletor; o fechamento é o mesmo sem ele (e sem os dias depois dele)
+    // partes do arquivo: [tipo, superintendências, máscara dos dias]. Todos os modos usam exatamente os dias úteis marcados
+    // no seletor (nenhum dia é tirado nem acrescentado); o maior dia marcado vai no texto do selo ("até dd/mm").
     const cal = C.calendario(E.mes), N = C.diasDaMascara(E.sel).filter((k) => k > 0 && k <= cal.uteis).reduce((a, k) => Math.max(a, k), 0);
     const dataDia = (k) => (cal.dataDoDia[k] ? dataBR(cal.dataDoDia[k]) : "");
-    const fech = { tipo: "Fechamento", sel: (E.sel & C.mascaraAte(N - 1, true)) >>> 0, detalhe: `dias úteis até o ${N - 1}º · até ${dataDia(N - 1)} · ${C.rotuloMes(E.mes)}` };
-    const parc = { tipo: "Parcial", sel: (E.sel & C.mascaraAte(N, true)) >>> 0, detalhe: `dias úteis até o ${N}º · até ${dataDia(N)} · ${C.rotuloMes(E.mes)}` };
+    const detalhe = `dias úteis ${rotuloSel((E.sel & C.mascaraAte(cal.uteis, true)) >>> 0)}${N ? " · até " + dataDia(N) : ""} · ${C.rotuloMes(E.mes)}`;
+    const fech = { tipo: "Fechamento", sel: E.sel, detalhe }, parc = { tipo: "Parcial", sel: E.sel, detalhe };
     let partes = [{ tipo: null }];
     if (modo !== "tela") {
-      if (N < 2) { toast("Marque no seletor de dias úteis até o dia útil atual (pelo menos o 2º): o parcial vai até ele e o fechamento até o dia anterior.", true); return; }
-      // unificados (Interior + Leste): "fp2" só o fechamento; "pp2" só o parcial (o dia útil marcado), em arquivo separado
-      partes = modo === "fp" ? [fech, parc].map((p) => ({ ...p, sups: E.sups }))
+      if (!N) { toast("Marque no seletor os dias úteis que o PDF deve ter.", true); return; }
+      // "fp": fechamento da superintendência do filtro; unificados (Interior + Leste): "fp2" fechamento, "pp2" parcial
+      partes = modo === "fp" ? [{ ...fech, sups: E.sups }]
         : ["INTERIOR", "LESTE"].map((s) => ({ ...(modo === "pp2" ? parc : fech), sups: [s], cidades: [] }));
     }
     btn.disabled = true;
@@ -3237,7 +3236,7 @@
         if (comCapa && i > 1) pdf.textWithLink("« Página inicial (Interior e Leste)", 7, H - 3.5, { pageNumber: 1 });
       }
       if (links.length) { pdf.setPage(1); for (const l of links) pdf.link(l.x, l.y, l.w, l.h, { pageNumber: l.pagina }); }   // nome → começo da parte
-      const sufixo = modo === "tela" ? (E.sups.join("_") || "todas").toLowerCase() : modo === "fp" ? `fechamento_e_parcial_${(antes.sups.join("_") || "todas").toLowerCase()}` : modo === "pp2" ? "parcial_interior_e_leste" : "fechamento_interior_e_leste";
+      const sufixo = modo === "tela" ? (E.sups.join("_") || "todas").toLowerCase() : modo === "fp" ? `fechamento_${(antes.sups.join("_") || "todas").toLowerCase()}` : modo === "pp2" ? "parcial_interior_e_leste" : "fechamento_interior_e_leste";
       pdf.save(`Arrecadacao_${E.mes}_${sufixo}.pdf`);
     } catch (e) {
       toast("Não foi possível gerar o PDF: " + esc(e.message || e), true);
