@@ -1435,90 +1435,119 @@
     if ($("opBaixar")) $("opBaixar").onclick = () => baixa(csv, nome);
     if (l.length) baixa(csv, nome);
   }
-  // ===== Área Análises — Negociação: pagaram em todos os meses marcados e não pagaram no mês de referência (o worker cruza;
-  // os filtros do cabeçalho valem). Padrão: referência = mês do cabeçalho; pagou no mês anterior.
-  let ngRef = "", ngMeses = null, idNg = 0, ultimaNg = null;
+  // ===== Área Análises — Negociação: pagaram nos meses marcados (todos ou algum) e não pagaram em nenhum dos meses de não
+  // pagamento (o worker cruza). Superintendência e cidade do cabeçalho; subcategoria própria da aba (começa com a do cabeçalho).
+  // Padrão: não pagou no mês do cabeçalho; pagou nos 3 meses anteriores (todos).
+  let ngNao = null, ngMeses = null, ngSubs = null, idNg = 0, ultimaNg = null;
+  const ngTodasSubs = () => ordena([...new Set(E.res.dados.combos.map((c) => c.grupo))], R.ORDEM_SUBCATEGORIAS);
+  const ngRefMax = () => [...ngNao].sort().pop();
   function desenhaNegociacao() {
-    const meses = E.res.dados.meses;
-    if (!meses.includes(ngRef)) { ngRef = E.mes; ngMeses = null; }
-    const antes = meses.filter((m) => m < ngRef).reverse();
-    if (!ngMeses) ngMeses = [1, 2, 3].map((n) => C.mesAnterior(ngRef, n)).filter((m) => antes.includes(m));   // padrão: os 3 meses anteriores
-    ngMeses = ngMeses.filter((m) => antes.includes(m));
-    $("ngRef").innerHTML = [...meses].reverse().map((m) => `<option value="${m}"${m === ngRef ? " selected" : ""}>${C.rotuloMes(m)}</option>`).join("");
-    $("ngMeses").innerHTML = antes.length ? antes.map((m) => `<label><input type="checkbox" value="${m}"${ngMeses.includes(m) ? " checked" : ""}> ${C.rotuloMes(m)}</label>`).join("")
-      : `<p class="nota">Sem meses anteriores a ${C.rotuloMes(ngRef)} na pasta.</p>`;
+    const meses = E.res.dados.meses, rev = [...meses].reverse();
+    if (!ngNao || !ngNao.some((m) => meses.includes(m))) { ngNao = [E.mes]; ngMeses = null; }
+    ngNao = ngNao.filter((m) => meses.includes(m));
+    if (!ngMeses) ngMeses = [1, 2, 3].map((n) => C.mesAnterior(ngRefMax(), n)).filter((m) => meses.includes(m));   // padrão: os 3 meses anteriores
+    ngMeses = ngMeses.filter((m) => meses.includes(m) && !ngNao.includes(m));
+    const todas = ngTodasSubs();
+    if (!ngSubs) ngSubs = E.grupos.length ? E.grupos.filter((g) => todas.includes(g)) : [...todas];
+    const caixa = (m, on, dis) => `<label${dis ? ' class="desligado"' : ""}><input type="checkbox" value="${esc(m)}"${on ? " checked" : ""}${dis ? " disabled" : ""}> ${esc(/^\d{4}-\d\d$/.test(m) ? C.rotuloMes(m) : m)}</label>`;
+    $("ngNao").innerHTML = rev.map((m) => caixa(m, ngNao.includes(m), false)).join("");
+    $("ngMeses").innerHTML = rev.map((m) => caixa(m, ngMeses.includes(m), ngNao.includes(m))).join("");
+    $("ngSubs").innerHTML = todas.map((g) => caixa(g, ngSubs.includes(g), false)).join("");
+    $("ngAno").textContent = `Pagou em algum mês de ${ngRefMax().slice(0, 4)}`;
     atualizaOpcoesExtras();
   }
-  $("ngRef").addEventListener("change", (e) => { ngRef = e.target.value; ngMeses = null; desenhaNegociacao(); });
-  $("ngMeses").addEventListener("change", () => { ngMeses = [...$("ngMeses").querySelectorAll("input:checked")].map((i) => i.value); });
+  $("ngNao").addEventListener("change", () => { ngNao = marcados("ngNao"); if (!ngNao.length) { ngNao = [E.mes]; toast("Marque pelo menos um mês de não pagamento.", true); } desenhaNegociacao(); });
+  $("ngMeses").addEventListener("change", () => { ngMeses = marcados("ngMeses"); });
+  $("ngSubs").addEventListener("change", () => { ngSubs = marcados("ngSubs"); });
+  $("ngSubTodas").addEventListener("click", () => { ngSubs = ngTodasSubs(); desenhaNegociacao(); });
+  $("ngSubNenhuma").addEventListener("click", () => { ngSubs = []; desenhaNegociacao(); });
   document.querySelectorAll("[data-ng-ult]").forEach((b) => b.addEventListener("click", () => {
-    ngMeses = Array.from({ length: +b.dataset.ngUlt }, (_, i) => C.mesAnterior(ngRef, i + 1));
+    ngMeses = Array.from({ length: +b.dataset.ngUlt }, (_, i) => C.mesAnterior(ngRefMax(), i + 1));
+    $("ngModo").value = "todos";
     desenhaNegociacao();
   }));
-  $("ngGerar").addEventListener("click", () => {
-    const pagou = [...(ngMeses || [])].sort();
-    if (!pagou.length) { toast("Marque pelo menos um mês em que o cliente pagou.", true); return; }
-    $("ngGerar").disabled = true; $("ngStatus").textContent = "Cruzando os meses…"; $("ngResultado").innerHTML = "";
-    const soDias = $("ngDias").checked;
-    worker.postMessage({ tipo: "negociacao", id: ++idNg, misPagou: pagou.map(idxMes), miRef: idxMes(ngRef), rotulos: pagou.map(C.rotuloMes), rotRef: C.rotuloMes(ngRef), incluiPagantes: $("ngPagantes").checked, marcas: marcas(),
-      nomesSup: NOME_SUP, comFat: $("ngFat").checked, comRec: $("ngRec").checked, recTipo: E.recTipo, pagou, ref: ngRef, sel: soDias ? selCalc() : null });
-    ultimaNg = { pagou, ref: ngRef, todos: $("ngPagantes").checked, dias: soDias ? rotuloDias() : "" };
-    pedeNgSerie(pagou, ngRef, soDias);
+  $("ngAno").addEventListener("click", () => {
+    const ano = ngRefMax().slice(0, 4);
+    ngMeses = E.res.dados.meses.filter((m) => m.startsWith(ano) && m < ngRefMax());
+    $("ngModo").value = "algum";
+    desenhaNegociacao();
   });
-  // Visão por mês (Interior e Leste): a mesma regra para cada mês de referência da pasta, com os meses "pagou" na mesma
-  // distância dos marcados (ex.: marcou os 3 meses antes de nov → para out, os 3 meses antes de out)
-  let idNgSerie = 0, ngSerieInfo = null;
-  const numMes = (m) => +m.slice(0, 4) * 12 + +m.slice(5, 7);
-  function pedeNgSerie(pagou, ref, soDias) {
-    const meses = E.res.dados.meses, offs = pagou.map((m) => numMes(ref) - numMes(m));
-    const refs = meses.map((mes) => ({ mes, mi: idxMes(mes), ps: offs.map((k) => C.mesAnterior(mes, k)) }))
-      .filter((r) => r.ps.every((p) => meses.includes(p))).map((r) => ({ mes: r.mes, mi: r.mi, mis: r.ps.map(idxMes) }));
-    ngSerieInfo = { offs, dias: soDias ? rotuloDias() : "", ref };
-    $("ngSerieCard").hidden = false;
-    if (!refs.length) { grafico("ngSerieN", null, '<p class="nota">Não há meses na pasta com os meses anteriores necessários.</p>'); grafico("ngSerieV", null, ""); return; }
-    $("ngSerieNota").textContent = "Calculando…";
-    worker.postMessage({ tipo: "ngserie", id: ++idNgSerie, refs, sel: soDias ? selCalc() : null,
-      marcas: C.marcaCombos(E.res.dados, { sup: ["INTERIOR", "LESTE"], cidade: E.cidades, grupo: E.grupos }) });
-  }
-  function recebeNgSerie(m) {
-    if (m.id !== idNgSerie) return;
-    if (m.erro) { $("ngSerieNota").textContent = "Erro: " + m.erro; return; }
-    const S = m.serie, d = E.res.dados, ult = d.ultimoCredito[d.meses[d.meses.length - 1]], { offs, dias, ref } = ngSerieInfo;
-    const cats = S.map((x) => C.rotuloMes(x.mes)), regra = offs.length === 1 && offs[0] === 1 ? "pagaram no mês anterior"
-      : `pagaram em todos os ${offs.length} meses: ${offs.map((k) => (k === 1 ? "o anterior" : `${k} meses antes`)).join(", ")}`;
-    const filtros = [E.cidades.length > 2 ? `${E.cidades.length} cidades` : E.cidades.join(" + "), E.grupos.length > 2 ? `${E.grupos.length} subcategorias` : E.grupos.join(" + ")].filter(Boolean).join(" · ");
-    $("ngSerieNota").textContent = `Cada mês é o de referência: matrículas que ${regra} e não pagaram nele${dias ? ` (só nos dias úteis ${dias})` : ""}.`
-      + ` ${filtros ? filtros + " · " : ""}O mês mais recente vai até ${dataBR(ult)}. Mês de referência escolhido: ${C.rotuloMes(ref)}.`;
-    const dica = (i, campo, f) => linhaDica(`${cats[i]} (referência)`, `Interior: ${f(S[i].INTERIOR[campo])}`, `Leste: ${f(S[i].LESTE[campo])}`,
-      `Total: ${f(S[i].INTERIOR[campo] + S[i].LESTE[campo])}`);
-    const ser = (campo) => [[S.map((x) => x.INTERIOR[campo]), "b-at", "Interior"], [S.map((x) => x.LESTE[campo]), "b-les", "Leste"]];
-    grafico("ngSerieN", (W) => barras({ cats, series: ser("n"), rotulo: (v) => fmt(v), exato: (v) => fmt(v), titulo: (i) => dica(i, "n", fmt) }, W));
-    grafico("ngSerieV", (W) => barras({ cats, series: ser("v"), rotulo: curto, titulo: (i) => dica(i, "v", rs) }, W));
-  }
+  const ngMarcas = () => C.marcaCombos(E.res.dados, { sup: E.sups, cidade: E.cidades, grupo: ngSubs.length === ngTodasSubs().length ? [] : ngSubs });
+  const ngSubTexto = () => (ngSubs.length === ngTodasSubs().length ? "todas as subcategorias" : ngSubs.length <= 2 ? ngSubs.join(" + ") : `${ngSubs.length} subcategorias`);
+  $("ngGerar").addEventListener("click", () => {
+    const pagou = [...(ngMeses || [])].sort(), nao = [...ngNao].sort(), modo = $("ngModo").value;
+    if (!pagou.length) { toast("Marque pelo menos um mês em que o cliente pagou.", true); return; }
+    if (!ngSubs.length) { toast("Marque pelo menos uma subcategoria.", true); return; }
+    $("ngGerar").disabled = true; $("ngStatus").textContent = "Cruzando os meses…"; $("ngResultado").innerHTML = "";
+    const soDias = $("ngDias").checked, rotNao = nao.map(C.rotuloMes).join(" + ");
+    worker.postMessage({ tipo: "negociacao", id: ++idNg, misPagou: pagou.map(idxMes), misNao: nao.map(idxMes), rotulos: pagou.map(C.rotuloMes), rotRef: rotNao, incluiPagantes: $("ngPagantes").checked, marcas: ngMarcas(),
+      nomesSup: NOME_SUP, comFat: $("ngFat").checked, comRec: $("ngRec").checked, recTipo: E.recTipo, sel: soDias ? selCalc() : null, modo });
+    ultimaNg = { pagou, nao, modo, todos: $("ngPagantes").checked, dias: soDias ? rotuloDias() : "" };
+    pedeNgSerie(pagou, nao, modo, soDias);
+  });
   function recebeNegociacao(m) {
     if (m.id !== idNg) return;
     $("ngGerar").disabled = false;
     if (m.erro) { $("ngStatus").textContent = "Erro: " + m.erro; return; }
-    const { pagou, ref, todos, dias } = ultimaNg, d = E.res.dados, R_ = C.rotuloMes(ref), P = pagou.map(C.rotuloMes);
-    const ult = d.ultimoCredito[ref], emAndamento = ref === d.meses[d.meses.length - 1] && ult;
+    const { pagou, nao, modo, todos, dias } = ultimaNg, d = E.res.dados, R_ = nao.map(C.rotuloMes).join(" + "), P = pagou.map(C.rotuloMes);
+    const ult = d.ultimoCredito[d.meses[d.meses.length - 1]], emAndamento = nao.includes(d.meses[d.meses.length - 1]) && ult;
     const tot = pagou.map((_, j) => m.porCidade.reduce((a, o) => a + o.vals[j], 0));
-    const nomeArq = (todos ? `Negociacao_pagou_${pagou.join("_")}_indicativo_${ref}` : `Negociacao_pagou_${pagou.join("_")}_nao_pagou_${ref}`) + (dias ? "_so_dias_marcados" : "") + ".csv";
+    const nomeArq = `Negociacao_pagou_${modo === "algum" ? "algum_" : ""}${pagou.join("_")}_${todos ? "indicativo" : "nao_pagou"}_${nao.join("_")}` + (dias ? "_so_dias_marcados" : "") + ".csv";
     const ate = dias ? ` (só nos dias úteis ${dias} de cada mês)` : emAndamento ? ` (até ${dataBR(ult)})` : "";
-    $("ngStatus").textContent = (todos ? `${fmt(m.n)} matrículas pagaram em ${P.join(", ")}: ${fmt(m.nNao)} não pagaram em ${R_}${ate} e ${fmt(m.n - m.nNao)} já pagaram`
-      : `${fmt(m.n)} matrículas pagaram em ${P.join(", ")} e não pagaram em ${R_}${ate}`) + ` · ${filtroTexto()}.`
+    const regraP = `pagaram ${modo === "algum" ? "em pelo menos um de" : "em todos de"} ${P.join(", ")}`;
+    $("ngStatus").textContent = (todos ? `${fmt(m.n)} matrículas ${regraP}: ${fmt(m.nNao)} não pagaram em ${R_}${ate} e ${fmt(m.n - m.nNao)} pagaram`
+      : `${fmt(m.n)} matrículas ${regraP} e não pagaram em ${R_}${ate}`) + ` · ${filtroTexto()} · ${ngSubTexto()}.`
       + `${textoCadastro(m.cadastro)}${textoReceber(m.comReceber)}`;
     const cab = (t) => `<thead><tr><th>${t}</th><th>Matrículas</th>${todos ? `<th>Não pagaram em ${R_}</th>` : ""}${P.map((p) => `<th>Pago em ${p} (R$)</th>`).join("")}</tr></thead>`;
-    const tab = (titulo, l) => `<div class="card"><h2>${titulo}</h2><div class="wrap"><table class="compacta base-tabela">${cab(titulo)}<tbody>`
+    const totVal = tot.reduce((a, v) => a + v, 0);
+    // cada quadro do resultado é um acordeão (começa fechado; o título mostra o total)
+    const acordeao = (titulo, resumo, corpo) => `<details class="card curva ng-acordeao"><summary><h2>${titulo} <small>${resumo}</small></h2></summary>${corpo}</details>`;
+    const tab = (titulo, l) => acordeao(titulo, `${fmt(l.length)} linha(s) · ${fmt(m.n)} matrículas · ${rs(totVal)}`, `<div class="wrap"><table class="compacta base-tabela">${cab(titulo)}<tbody>`
       + l.map((o) => `<tr>${td(esc(o.rot), "rot")}${td(fmt(o.n))}${todos ? td(fmt(o.nNao)) : ""}${o.vals.map((v) => td(fmt(v))).join("")}</tr>`).join("")
-      + `<tr class="total">${td("Total", "rot")}${td(fmt(m.n))}${todos ? td(fmt(m.nNao)) : ""}${tot.map((v) => td(fmt(v))).join("")}</tr></tbody></table></div></div>`;
+      + `<tr class="total">${td("Total", "rot")}${td(fmt(m.n))}${todos ? td(fmt(m.nNao)) : ""}${tot.map((v) => td(fmt(v))).join("")}</tr></tbody></table></div>`);
     $("ngResultado").innerHTML = !m.n ? '<div class="card"><p class="nota">Nenhuma matrícula nessa situação para os filtros escolhidos.</p></div>'
       : `<div class="card"><div class="base-acoes" style="margin-top:0"><button type="button" class="btn" id="ngBaixar">Baixar lista completa (CSV, ${fmt(m.n)} matrículas)</button></div></div>`
         + tab("Cidade", m.porCidade) + tab("Subcategoria", m.porSub)
-        + `<div class="card"><h2>Maiores matrículas <small>as 100 de maior valor pago nos meses marcados</small></h2><div class="wrap lista-rolavel"><table class="compacta base-tabela"><thead><tr>`
+        + acordeao("Maiores matrículas", `as ${fmt(m.top.length)} de maior valor pago nos meses marcados`, `<div class="wrap lista-rolavel"><table class="compacta base-tabela"><thead><tr>`
         + `<th>Matrícula</th><th>Nome</th><th>Cidade</th><th>Subcategoria</th>${P.map((p) => `<th>Pago em ${p} (R$)</th>`).join("")}<th>Indicativo ${R_}</th></tr></thead><tbody>`
         + m.top.map((x) => `<tr>${td(esc(x.lig), "rot")}${td(esc(x.nome), "rot")}${td(esc(x.cidade), "rot")}${td(esc(x.grupo), "rot")}${x.vals.map((v) => td(fmt(v, 2))).join("")}${td(x.pagouRef ? `Pagou (${fmt(x.valRef, 2)})` : "<b>Não pagou</b>", x.pagouRef ? "rot" : "rot neg")}</tr>`).join("")
-        + "</tbody></table></div></div>";
+        + "</tbody></table></div>");
     if ($("ngBaixar")) $("ngBaixar").onclick = () => baixa(m.blob, nomeArq);
+  }
+  // Visão por mês (Interior e Leste): a mesma regra com cada mês da pasta no lugar do mais recente de não pagamento; os outros
+  // meses ficam na mesma distância (ex.: pagou ago–out e não pagou nov → para out: pagou jul–set e não pagou out)
+  let idNgSerie = 0, ngSerieInfo = null;
+  const numMes = (m) => +m.slice(0, 4) * 12 + +m.slice(5, 7);
+  function pedeNgSerie(pagou, nao, modo, soDias) {
+    const meses = E.res.dados.meses, ref = nao[nao.length - 1], dist = (l) => l.map((m) => numMes(ref) - numMes(m));
+    const oP = dist(pagou), oN = dist(nao);
+    const refs = meses.map((mes) => ({ mes, ps: oP.map((k) => C.mesAnterior(mes, k)), ns: oN.map((k) => C.mesAnterior(mes, k)) }))
+      .filter((r) => [...r.ps, ...r.ns].every((p) => meses.includes(p))).map((r) => ({ mes: r.mes, mis: r.ps.map(idxMes), misNao: r.ns.map(idxMes) }));
+    ngSerieInfo = { dias: soDias ? rotuloDias() : "", pagou, nao, modo };
+    $("ngSerieCard").hidden = false;
+    if (!refs.length) { $("ngSerieNota").textContent = "Não há meses na pasta com todos os meses necessários para repetir a regra."; grafico("ngSerieN", null, ""); grafico("ngSerieV", null, ""); return; }
+    $("ngSerieNota").textContent = "Calculando…";
+    worker.postMessage({ tipo: "ngserie", id: ++idNgSerie, refs, sel: soDias ? selCalc() : null, modo,
+      marcas: C.marcaCombos(E.res.dados, { sup: ["INTERIOR", "LESTE"], cidade: E.cidades, grupo: ngSubs.length === ngTodasSubs().length ? [] : ngSubs }) });
+  }
+  function recebeNgSerie(m) {
+    if (m.id !== idNgSerie) return;
+    if (m.erro) { $("ngSerieNota").textContent = "Erro: " + m.erro; return; }
+    const S = m.serie, d = E.res.dados, ult = d.ultimoCredito[d.meses[d.meses.length - 1]], { dias, pagou, nao, modo } = ngSerieInfo;
+    const cats = S.map((x) => C.rotuloMes(x.mes));
+    $("ngSerieResumo").textContent = `${cats[0]} a ${cats[cats.length - 1]} · Interior e Leste`;
+    $("ngSerieNota").textContent = `Cada mês faz o papel de ${C.rotuloMes(nao[nao.length - 1])}, com os outros meses na mesma distância: pagou ${modo === "algum" ? "em pelo menos um" : "em todos"} dos `
+      + `${pagou.length} mês(es) e não pagou em ${nao.length > 1 ? `nenhum dos ${nao.length}` : "1"}${dias ? ` (só nos dias úteis ${dias})` : ""}. `
+      + `${[E.cidades.length > 2 ? `${E.cidades.length} cidades` : E.cidades.join(" + "), ngSubTexto()].filter(Boolean).join(" · ")}. O mês mais recente vai até ${dataBR(ult)}.`;
+    const dica = (i, campo, f) => linhaDica(cats[i], `Interior: ${f(S[i].INTERIOR[campo])}`, `Leste: ${f(S[i].LESTE[campo])}`, `Total: ${f(S[i].INTERIOR[campo] + S[i].LESTE[campo])}`);
+    const ser = (campo) => [[S.map((x) => x.INTERIOR[campo]), "b-at", "Interior"], [S.map((x) => x.LESTE[campo]), "b-les", "Leste"]];
+    const desenhaS = () => {
+      grafico("ngSerieN", (W) => barras({ cats, series: ser("n"), rotulo: (v) => fmt(v), exato: (v) => fmt(v), titulo: (i) => dica(i, "n", fmt) }, W));
+      grafico("ngSerieV", (W) => barras({ cats, series: ser("v"), rotulo: curto, titulo: (i) => dica(i, "v", rs) }, W));
+    };
+    // fechado, o quadro não tem largura: desenha quando abrir
+    $("ngSerieCard").ontoggle = () => { if ($("ngSerieCard").open) desenhaS(); };
+    if ($("ngSerieCard").open) desenhaS();
   }
   function baixa(texto, nome) {
     const a = document.createElement("a");

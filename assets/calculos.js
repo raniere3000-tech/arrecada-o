@@ -956,18 +956,22 @@
     });
     return { k, ligs, comb, vals: Float64Array.from(vals), pagou: Uint8Array.from(pagou) };
   }
-  // Negociação: matrículas que pagaram em TODOS os meses misPagou e não pagaram no mês de referência miRef (nas combinações
-  // marcadas). vals[j] = valor pago no mês misPagou[j]. Do maior total pago para o menor. incluiPagantes: entram também os que
-  // pagaram na referência (pagouRef = true, valRef = valor pago nela), para a coluna de indicativo.
+  // Negociação: matrículas que pagaram nos meses misPagou e não pagaram em NENHUM dos meses misNao (um índice ou uma lista;
+  // nas combinações marcadas). modo "todos" = pagou em cada mês de misPagou; "algum" = em pelo menos um. vals[j] = valor pago
+  // no mês misPagou[j]. Do maior total pago para o menor. incluiPagantes: entram também os que pagaram em algum mês de misNao
+  // (pagouRef = true, valRef = soma paga neles), para a coluna de indicativo.
   // sel (opcional): só os dias úteis marcados, em todos os meses (como o card Deixaram de pagar de Clientes e oportunidades)
-  function negociacao(an, misPagou, miRef, marcas, incluiPagantes = false, sel = null) {
-    const r = valoresPorMes(an, [...misPagou, miRef], marcas, sel), k = r.k, n = misPagou.length, out = [];
+  function negociacao(an, misPagou, misNao, marcas, incluiPagantes = false, sel = null, modo = "todos") {
+    const nao = Array.isArray(misNao) ? misNao : [misNao];
+    const r = valoresPorMes(an, [...misPagou, ...nao], marcas, sel), k = r.k, n = misPagou.length, out = [];
     for (let p = 0; p < r.ligs.length; p++) {
-      const pagouRef = r.pagou[p * k + n] === 1;
+      let pagouRef = false, valRef = 0;
+      for (let j = n; j < k; j++) { if (r.pagou[p * k + j] === 1) pagouRef = true; valRef += r.vals[p * k + j]; }
       if (pagouRef && !incluiPagantes) continue;
-      let ok = n > 0, tot = 0;
-      for (let j = 0; j < n && ok; j++) { ok = r.pagou[p * k + j] === 1; tot += r.vals[p * k + j]; }
-      if (ok) out.push({ lig: r.ligs[p], c: r.comb[p], vals: Array.from({ length: n }, (_, j) => r.vals[p * k + j]), total: tot, pagouRef, valRef: r.vals[p * k + n] });
+      let qtd = 0, tot = 0;
+      for (let j = 0; j < n; j++) { if (r.pagou[p * k + j] === 1) qtd++; tot += r.vals[p * k + j]; }
+      const ok = n > 0 && (modo === "algum" ? qtd > 0 : qtd === n);
+      if (ok) out.push({ lig: r.ligs[p], c: r.comb[p], vals: Array.from({ length: n }, (_, j) => r.vals[p * k + j]), total: tot, mesesPagos: qtd, pagouRef, valRef });
     }
     return out.sort((a, b) => b.total - a.total || a.lig - b.lig);
   }

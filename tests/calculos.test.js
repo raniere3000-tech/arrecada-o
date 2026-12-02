@@ -551,6 +551,12 @@ test("negociação: pagaram em todos os meses marcados e não pagaram no mês de
   const todos = C.negociacao(d.analise, [mi("2026-07"), mi("2026-08")], mi("2026-09"), tudo, true);   // com o indicativo
   assert.deepEqual(todos.map((x) => [x.lig, x.pagouRef]), [[4, false], [1, false], [3, true]]);
   perto(todos[2].valRef, 10);
+  // pagou em pelo menos um (jul ou ago) e não pagou em nenhum de ago e set
+  const algum = C.negociacao(d.analise, [mi("2026-07")], [mi("2026-08"), mi("2026-09")], tudo, false, null, "algum");
+  assert.deepEqual(algum.map((x) => x.lig), [2]);
+  const algum2 = C.negociacao(d.analise, [mi("2026-07"), mi("2026-08")], [mi("2026-09")], tudo, false, null, "algum");
+  assert.deepEqual(algum2.map((x) => x.lig), [4, 1, 2]);
+  assert.equal(algum2[2].mesesPagos, 1);
 });
 
 test("contas a receber: saldo por matrícula e faixa, cruzado com a arrecadação", () => {

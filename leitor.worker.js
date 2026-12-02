@@ -1076,23 +1076,23 @@ async function respondeBIMatriculas({ mis, misAnt, meses, marcas, sel, ligs, nom
   return { linhas: n, matriculas: vistas.size, valor, naoEncontradas,
     blob: new Blob(["\ufeff" + cab + "\r\n", ...blobs], { type: "text/csv;charset=utf-8" }) };
 }
-// Negociação, visão por mês: para cada mês de referência (lista vinda da página, com os meses "pagou" na mesma distância
-// da referência que os marcados), quantas matrículas pagaram em todos e não pagaram na referência e quanto pagavam,
-// separado em Interior e Leste (os outros filtros do cabeçalho valem)
-function respondeNgSerie({ refs, marcas, sel }) {
-  return { serie: refs.map(({ mes, mi, mis }) => {
+// Negociação, visão por mês: para cada mês (lista vinda da página, com os meses "pagou" e "não pagou" na mesma distância
+// que os marcados), quantas matrículas entram na regra e quanto pagavam por mês (média dos meses em que pagaram), separado em
+// Interior e Leste (os outros filtros valem)
+function respondeNgSerie({ refs, marcas, sel, modo }) {
+  return { serie: refs.map(({ mes, mis, misNao }) => {
     const o = { mes, INTERIOR: { n: 0, v: 0 }, LESTE: { n: 0, v: 0 } };
-    for (const x of C.negociacao(analise, mis, mi, marcas, false, sel == null ? null : sel)) {
+    for (const x of C.negociacao(analise, mis, misNao, marcas, false, sel == null ? null : sel, modo)) {
       const t = o[(combosArr[x.c] || {}).sup];
-      if (t) { t.n++; t.v += x.total / mis.length; }
+      if (t) { t.n++; t.v += x.total / Math.max(1, x.mesesPagos); }
     }
     return o;
   }) };
 }
-// Negociação (área Análises): pagaram em todos os meses misPagou e não pagaram no mês de referência miRef. Devolve o resumo por
+// Negociação (área Análises): pagaram nos meses misPagou (todos ou algum) e não pagaram em nenhum dos meses misNao. Devolve o resumo por
 // cidade e subcategoria, as 100 maiores matrículas (para a tela) e o CSV completo, montado aqui em blocos.
-async function respondeNegociacao({ misPagou, miRef, rotulos, rotRef, incluiPagantes, marcas, nomesSup, comFat, comRec, recTipo, sel }) {
-  const lista = C.negociacao(analise, misPagou, miRef, marcas, incluiPagantes, sel == null ? null : sel), n = misPagou.length, ex = await colunasExtras(comFat, comRec, recTipo, lista.map((x) => x.lig));
+async function respondeNegociacao({ misPagou, misNao, rotulos, rotRef, incluiPagantes, marcas, nomesSup, comFat, comRec, recTipo, sel, modo }) {
+  const lista = C.negociacao(analise, misPagou, misNao, marcas, incluiPagantes, sel == null ? null : sel, modo), n = misPagou.length, ex = await colunasExtras(comFat, comRec, recTipo, lista.map((x) => x.lig));
   const txt = (t) => String(t == null ? "" : t).replace(/[;\r\n]/g, " ");
   const porCidade = new Map(), porSub = new Map(), top = [], blobs = [], partes = [];
   const soma = (mapa, k, x) => { let o = mapa.get(k); if (!o) { o = { rot: k, n: 0, nNao: 0, vals: new Array(n).fill(0) }; mapa.set(k, o); } o.n++; if (!x.pagouRef) o.nNao++; x.vals.forEach((v, j) => { o.vals[j] += v; }); };
@@ -1102,12 +1102,12 @@ async function respondeNegociacao({ misPagou, miRef, rotulos, rotRef, incluiPaga
     soma(porCidade, c.cidade || "—", x); soma(porSub, c.grupo || "—", x);
     if (top.length < 100) top.push({ lig: ligTxt(x.lig), nome: ex.nome(x.lig), sup: c.sup || "", cidade: c.cidade || "", grupo: c.grupo || "", vals: x.vals, pagouRef: x.pagouRef, valRef: x.valRef });
     const linha = [ligTxt(x.lig), txt(ex.nome(x.lig)), nomesSup[c.sup] || c.sup || "", c.cidade || "", c.grupo || "", ...e.fat.map(txt),
-      ...x.vals.map(nBR), nBR(x.total), x.pagouRef ? "Pagou" : "Não pagou", x.pagouRef ? nBR(x.valRef) : "", ...e.rec.map(txt), ...e.cad].join(";");
+      ...x.vals.map(nBR), nBR(x.total), x.mesesPagos, x.pagouRef ? "Pagou" : "Não pagou", x.pagouRef ? nBR(x.valRef) : "", ...e.rec.map(txt), ...e.cad].join(";");
     partes.push(linha); tam += linha.length + 2;
     if (tam > 4e6) { blobs.push(new Blob([partes.join("\r\n") + "\r\n"])); partes.length = 0; tam = 0; }
   }
   if (partes.length) blobs.push(new Blob([partes.join("\r\n") + "\r\n"]));
-  const cab = ["Matrícula", "Nome", "Superintendência", "Cidade", "Subcategoria", ...ex.cabFat, ...rotulos.map((m) => `Arrecadado ${m}`), "Total pago nos meses", `Indicativo ${rotRef}`, `Arrecadado ${rotRef}`, ...ex.cabRec, ...ex.cabCad].join(";");
+  const cab = ["Matrícula", "Nome", "Superintendência", "Cidade", "Subcategoria", ...ex.cabFat, ...rotulos.map((m) => `Arrecadado ${m}`), "Total pago nos meses", "Meses com pagamento", `Indicativo ${rotRef}`, `Arrecadado ${rotRef}`, ...ex.cabRec, ...ex.cabCad].join(";");
   const ordena = (m) => [...m.values()].sort((a, b) => b.vals.reduce((s, v) => s + v, 0) - a.vals.reduce((s, v) => s + v, 0));
   return { n: lista.length, nNao: lista.filter((x) => !x.pagouRef).length, porCidade: ordena(porCidade), porSub: ordena(porSub), top, ...ex.info(),
     blob: new Blob(["\ufeff" + cab + "\r\n", ...blobs], { type: "text/csv;charset=utf-8" }) };

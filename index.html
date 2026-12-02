@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23102840'/%3E%3Cpath d='M8 22l5-6 4 3 7-9' fill='none' stroke='%239FD3FF' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/painel.css?v=v121-20261202">
+<link rel="stylesheet" href="assets/painel.css?v=v122-20261202">
 </head>
 <body>
 
@@ -312,31 +312,36 @@
         <p class="nota" id="clNotaV"></p><div class="wrap lista-rolavel"><table id="clVoltaram" class="compacta clicavel"></table></div></div>
     </section>
     <section class="painel-aba" data-painel="negociacao" hidden>
-      <div class="card"><h2>Negociação <small>quem pagou nos meses marcados e não pagou no mês de referência</small></h2>
-        <p class="nota">Escolha o <b>mês de referência</b> (o mês atual da análise) e marque os <b>meses em que o cliente pagou</b>. Entram as matrículas que
-          pagaram em <b>todos</b> os meses marcados e <b>não pagaram</b> no mês de referência (mês inteiro; no mês em andamento, até o último crédito da pasta).
-          Ex.: pagaram em jul e ago e não pagaram em set. <b>Os filtros do cabeçalho valem aqui</b> (superintendência, cidade e subcategoria).</p>
-        <div class="base-acoes"><label class="opcao-base">Mês de referência <select id="ngRef"></select></label>
-          <span class="opcao-base">Atalhos:</span>
+      <div class="card"><h2>Negociação <small>quem pagou nos meses escolhidos e não pagou nos meses escolhidos</small></h2>
+        <p class="nota">Monte o perfil de cliente: marque os <b>meses em que pagou</b> (em todos ou em pelo menos um) e os <b>meses em que não pagou</b>
+          (não pagou em nenhum deles; no mês em andamento, até o último crédito da pasta). Ex.: pagou em ago, set e out e não pagou em nov; ou pagou em algum
+          mês de 2026 e não pagou em nov. A análise abaixo sai para esse perfil. Superintendência e cidade vêm do cabeçalho; a subcategoria é escolhida aqui.</p>
+        <p class="opcao-base" style="margin-top:10px">Não pagou em (nenhum dos marcados):</p>
+        <div class="base-meses" id="ngNao"></div>
+        <div class="base-acoes"><span class="opcao-base">Atalhos de pagou:</span>
           <button type="button" class="btn sec" data-ng-ult="1">Pagou no mês anterior</button>
           <button type="button" class="btn sec" data-ng-ult="2">Pagou nos 2 meses anteriores</button>
-          <button type="button" class="btn sec" data-ng-ult="3">Pagou nos 3 meses anteriores</button></div>
-        <p class="nota" style="margin-top:6px">Padrão: os 3 meses anteriores ao de referência, todos marcados. Desmarque algum para deixá-lo de fora, ou marque outros.</p>
-        <p class="opcao-base" style="margin-top:10px">Pagaram em (todos os marcados):</p>
+          <button type="button" class="btn sec" data-ng-ult="3">Pagou nos 3 meses anteriores</button>
+          <button type="button" class="btn sec" id="ngAno">Pagou em algum mês do ano</button></div>
+        <div class="base-acoes"><span class="opcao-base">Pagou em</span>
+          <select id="ngModo"><option value="todos">todos os meses marcados</option><option value="algum">pelo menos um dos meses marcados</option></select></div>
         <div class="base-meses" id="ngMeses"></div>
-        <label class="base-opcao"><input type="checkbox" id="ngDias"> <b>Só os dias úteis marcados no seletor</b> (em todos os meses: pagou nesses dias dos meses marcados e não pagou nesses dias do mês de referência, como o card “Deixaram de pagar” de Clientes e oportunidades)</label><br>
-        <label class="base-opcao"><input type="checkbox" id="ngPagantes"> Incluir também quem já pagou no mês de referência (a coluna <b>Indicativo</b> mostra quem pagou e quem não pagou)</label><br>
+        <p class="opcao-base" style="margin-top:10px">Subcategoria <small class="nota">(só nesta aba; começa com a do cabeçalho)</small>
+          <button type="button" class="btn sec mini" id="ngSubTodas">Todas</button> <button type="button" class="btn sec mini" id="ngSubNenhuma">Nenhuma</button></p>
+        <div class="base-meses ng-subs" id="ngSubs"></div>
+        <label class="base-opcao"><input type="checkbox" id="ngDias"> <b>Só os dias úteis marcados no seletor</b> (em todos os meses: pagou nesses dias dos meses de pagamento e não pagou nesses dias dos meses de não pagamento, como o card “Deixaram de pagar” de Clientes e oportunidades)</label><br>
+        <label class="base-opcao"><input type="checkbox" id="ngPagantes"> Incluir também quem pagou nos meses de não pagamento (a coluna <b>Indicativo</b> mostra quem pagou e quem não pagou)</label><br>
         <label class="base-opcao"><input type="checkbox" id="ngFat" class="opcao-fat" checked> <span class="rot-fat">Incluir dados do faturamento</span></label>
         <label class="base-opcao"><input type="checkbox" id="ngRec" class="opcao-rec" checked> <span class="rot-rec">Incluir dados das contas a receber</span></label>
         <div class="base-acoes"><label class="opcao-base opcao-rec-tipo">Contas a receber <select class="sel-rec"><option value="nfc">Apenas NFC</option><option value="total">Total (com parcelas e NFA)</option></select></label></div>
         <div class="base-acoes"><button type="button" class="btn" id="ngGerar">Gerar análise</button><span class="salvo" id="ngStatus"></span></div>
       </div>
-      <div class="card" id="ngSerieCard" hidden><h2>Visão por mês — Interior e Leste <small>a mesma regra com cada mês como referência</small></h2>
+      <div id="ngResultado"></div>
+      <details class="card curva" id="ngSerieCard" hidden><summary><h2>Visão por mês — Interior e Leste <small id="ngSerieResumo">a mesma regra em cada mês</small></h2></summary>
         <p class="nota" id="ngSerieNota"></p>
         <div class="legenda-g"><span><i class="cor-at"></i>Interior</span><span><i class="cor-les"></i>Leste</span></div>
-        <h3 class="sub-graf">Matrículas que deixaram de pagar</h3><div class="grafico" id="ngSerieN"></div>
-        <h3 class="sub-graf">Quanto elas pagavam por mês (média dos meses em que pagaram, R$)</h3><div class="grafico" id="ngSerieV"></div></div>
-      <div id="ngResultado"></div>
+        <h3 class="sub-graf">Matrículas no perfil</h3><div class="grafico" id="ngSerieN"></div>
+        <h3 class="sub-graf">Quanto elas pagavam por mês (média dos meses em que pagaram, R$)</h3><div class="grafico" id="ngSerieV"></div></details>
     </section>
     <section class="painel-aba" data-painel="localidade" hidden>
       <div class="card"><h2>Diagnóstico por localidade
@@ -641,9 +646,9 @@
 
 <script src="lib/html2canvas.min.js" defer></script>
 <script src="lib/jspdf.umd.min.js" defer></script>
-<script src="assets/regras.js?v=v121-20261202"></script>
-<script src="assets/calculos.js?v=v121-20261202"></script>
-<script>const VERSAO_SITE = "v121-20261202"; // muda a cada alteração: o selo do cabeçalho é derivado daqui</script>
-<script src="assets/painel.js?v=v121-20261202"></script>
+<script src="assets/regras.js?v=v122-20261202"></script>
+<script src="assets/calculos.js?v=v122-20261202"></script>
+<script>const VERSAO_SITE = "v122-20261202"; // muda a cada alteração: o selo do cabeçalho é derivado daqui</script>
+<script src="assets/painel.js?v=v122-20261202"></script>
 </body>
 </html>
