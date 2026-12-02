@@ -31,6 +31,7 @@ self.onmessage = async (ev) => {
   if (ev.data.tipo === "confdesc") { responde("confdesc", ev.data.id, () => respondeConfDesconto(ev.data)); return; }
   if (ev.data.tipo === "semclass") { responde("semclass", ev.data.id, () => respondeSemClass(ev.data)); return; }
   if (ev.data.tipo === "bimatriculas") { responde("bimatriculas", ev.data.id, () => respondeBIMatriculas(ev.data)); return; }
+  if (ev.data.tipo === "ngserie") { responde("ngserie", ev.data.id, () => respondeNgSerie(ev.data)); return; }
   if (ev.data.tipo === "negociacao") { responde("negociacao", ev.data.id, () => respondeNegociacao(ev.data)); return; }
   if (ev.data.tipo === "oportunidades") { responde("oportunidades", ev.data.id, () => respondeOportunidades(ev.data)); return; }
   if (ev.data.tipo === "mensal") { responde("mensal", ev.data.id, () => extraiMensal(ev.data)); return; }
@@ -1074,6 +1075,19 @@ async function respondeBIMatriculas({ mis, misAnt, meses, marcas, sel, ligs, nom
   const naoEncontradas = ligs ? ligs.filter((l) => !vistas.has(C.chaveLig(l))) : null;
   return { linhas: n, matriculas: vistas.size, valor, naoEncontradas,
     blob: new Blob(["\ufeff" + cab + "\r\n", ...blobs], { type: "text/csv;charset=utf-8" }) };
+}
+// Negociação, visão por mês: para cada mês de referência (lista vinda da página, com os meses "pagou" na mesma distância
+// da referência que os marcados), quantas matrículas pagaram em todos e não pagaram na referência e quanto pagavam,
+// separado em Interior e Leste (os outros filtros do cabeçalho valem)
+function respondeNgSerie({ refs, marcas, sel }) {
+  return { serie: refs.map(({ mes, mi, mis }) => {
+    const o = { mes, INTERIOR: { n: 0, v: 0 }, LESTE: { n: 0, v: 0 } };
+    for (const x of C.negociacao(analise, mis, mi, marcas, false, sel == null ? null : sel)) {
+      const t = o[(combosArr[x.c] || {}).sup];
+      if (t) { t.n++; t.v += x.total / mis.length; }
+    }
+    return o;
+  }) };
 }
 // Negociação (área Análises): pagaram em todos os meses misPagou e não pagaram no mês de referência miRef. Devolve o resumo por
 // cidade e subcategoria, as 100 maiores matrículas (para a tela) e o CSV completo, montado aqui em blocos.

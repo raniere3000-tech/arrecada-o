@@ -665,3 +665,8 @@ body.sup-leste .dias button.sel, body.sup-leste #dias button.extra.sel { backgro
 .pdf-capa .cap-leste th { background: #16a5b8; border-color: #16a5b8; color: #fff; }
 .pdf-capa .cap-interior th { background: #1A2740; border-color: #1A2740; color: #fff; }
 .pdf-capa .pdf-capa-col td.rot { color: #000; } .pdf-capa .pdf-capa-col td.neg, .pdf-capa .pdf-capa-col .kpi .neg { color: var(--laranja-texto); }
+
+/* Negociação — visão por mês (Interior e Leste) */
+.grafico .b-les { fill: #16a5b8; }
+.legenda-g .cor-les { background: #16a5b8; }
+.sub-graf { font-size: 13px; color: #1A2740; margin: 14px 0 4px; font-weight: 600; }

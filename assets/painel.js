@@ -372,6 +372,7 @@
       else if (m.tipo === "matricula") recebeMatricula(m);
       else if (m.tipo === "oportunidades") recebeOportunidades(m);
       else if (m.tipo === "negociacao") recebeNegociacao(m);
+      else if (m.tipo === "ngserie") recebeNgSerie(m);
       else if (m.tipo === "bimatriculas") recebeBIMatriculas(m);
       else if (m.tipo === "semclass") recebeSemClass(m);
       else if (m.tipo === "confdesc") recebeConfDesc(m);
@@ -1462,7 +1463,38 @@
     worker.postMessage({ tipo: "negociacao", id: ++idNg, misPagou: pagou.map(idxMes), miRef: idxMes(ngRef), rotulos: pagou.map(C.rotuloMes), rotRef: C.rotuloMes(ngRef), incluiPagantes: $("ngPagantes").checked, marcas: marcas(),
       nomesSup: NOME_SUP, comFat: $("ngFat").checked, comRec: $("ngRec").checked, recTipo: E.recTipo, pagou, ref: ngRef, sel: soDias ? selCalc() : null });
     ultimaNg = { pagou, ref: ngRef, todos: $("ngPagantes").checked, dias: soDias ? rotuloDias() : "" };
+    pedeNgSerie(pagou, ngRef, soDias);
   });
+  // Visão por mês (Interior e Leste): a mesma regra para cada mês de referência da pasta, com os meses "pagou" na mesma
+  // distância dos marcados (ex.: marcou os 3 meses antes de nov → para out, os 3 meses antes de out)
+  let idNgSerie = 0, ngSerieInfo = null;
+  const numMes = (m) => +m.slice(0, 4) * 12 + +m.slice(5, 7);
+  function pedeNgSerie(pagou, ref, soDias) {
+    const meses = E.res.dados.meses, offs = pagou.map((m) => numMes(ref) - numMes(m));
+    const refs = meses.map((mes) => ({ mes, mi: idxMes(mes), ps: offs.map((k) => C.mesAnterior(mes, k)) }))
+      .filter((r) => r.ps.every((p) => meses.includes(p))).map((r) => ({ mes: r.mes, mi: r.mi, mis: r.ps.map(idxMes) }));
+    ngSerieInfo = { offs, dias: soDias ? rotuloDias() : "", ref };
+    $("ngSerieCard").hidden = false;
+    if (!refs.length) { grafico("ngSerieN", null, '<p class="nota">Não há meses na pasta com os meses anteriores necessários.</p>'); grafico("ngSerieV", null, ""); return; }
+    $("ngSerieNota").textContent = "Calculando…";
+    worker.postMessage({ tipo: "ngserie", id: ++idNgSerie, refs, sel: soDias ? selCalc() : null,
+      marcas: C.marcaCombos(E.res.dados, { sup: ["INTERIOR", "LESTE"], cidade: E.cidades, grupo: E.grupos }) });
+  }
+  function recebeNgSerie(m) {
+    if (m.id !== idNgSerie) return;
+    if (m.erro) { $("ngSerieNota").textContent = "Erro: " + m.erro; return; }
+    const S = m.serie, d = E.res.dados, ult = d.ultimoCredito[d.meses[d.meses.length - 1]], { offs, dias, ref } = ngSerieInfo;
+    const cats = S.map((x) => C.rotuloMes(x.mes)), regra = offs.length === 1 && offs[0] === 1 ? "pagaram no mês anterior"
+      : `pagaram em todos os ${offs.length} meses: ${offs.map((k) => (k === 1 ? "o anterior" : `${k} meses antes`)).join(", ")}`;
+    const filtros = [E.cidades.length > 2 ? `${E.cidades.length} cidades` : E.cidades.join(" + "), E.grupos.length > 2 ? `${E.grupos.length} subcategorias` : E.grupos.join(" + ")].filter(Boolean).join(" · ");
+    $("ngSerieNota").textContent = `Cada mês é o de referência: matrículas que ${regra} e não pagaram nele${dias ? ` (só nos dias úteis ${dias})` : ""}.`
+      + ` ${filtros ? filtros + " · " : ""}O mês mais recente vai até ${dataBR(ult)}. Mês de referência escolhido: ${C.rotuloMes(ref)}.`;
+    const dica = (i, campo, f) => linhaDica(`${cats[i]} (referência)`, `Interior: ${f(S[i].INTERIOR[campo])}`, `Leste: ${f(S[i].LESTE[campo])}`,
+      `Total: ${f(S[i].INTERIOR[campo] + S[i].LESTE[campo])}`);
+    const ser = (campo) => [[S.map((x) => x.INTERIOR[campo]), "b-at", "Interior"], [S.map((x) => x.LESTE[campo]), "b-les", "Leste"]];
+    grafico("ngSerieN", (W) => barras({ cats, series: ser("n"), rotulo: (v) => fmt(v), exato: (v) => fmt(v), titulo: (i) => dica(i, "n", fmt) }, W));
+    grafico("ngSerieV", (W) => barras({ cats, series: ser("v"), rotulo: curto, titulo: (i) => dica(i, "v", rs) }, W));
+  }
   function recebeNegociacao(m) {
     if (m.id !== idNg) return;
     $("ngGerar").disabled = false;
