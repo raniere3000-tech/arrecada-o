@@ -515,6 +515,21 @@
     }
     return linhas;
   }
+  // Economias pagantes por dia útil (0..23) de um mês, "novas no dia": cada ligação soma o TOTAL_ECO dela só no 1º dia útil
+  // marcado em que pagou (o dia 0, fins de semana e feriados, só quando ela não pagou em dia útil marcado). Soma dos dias = total.
+  function economiasPorDia(dados, mi, marcas, sel) {
+    const out = new Float64Array(MAX_DIA + 1), F = dados.CF, S = dados.SE;
+    if (!F.eco) return out;
+    for (let i = 0; i < F.tam; i++) {
+      if (F.mi[i] !== mi || !F.eco[i]) continue;
+      let m = 0;
+      for (let e = F.ini[i]; e < F.ini[i] + F.len[i]; e++) if (marcas[S.c[e]]) m |= S.m[e] & sel;
+      if (!m) continue;
+      const d = primeiroDia(m);
+      out[d === 99 ? 0 : d] += F.eco[i];
+    }
+    return out;
+  }
   function totalDoMes(dados, mi, marcas, sel) {
     const l = porGrupo(dados, [mi], marcas, sel, () => "T").get("T");
     return (l && l.get(mi)) || { valor: 0, desconto: 0, contas: 0, clientes: 0 };
@@ -1387,7 +1402,7 @@
     zonaInfo, supPrincipal, subInfo, chaveLig, mascaraAte, diasDaMascara, estendeSel, vencIdx, mesDoVenc, LeituraArquivo, Agregador, buffers, marcaCombos, serieDoMes, porGrupo, totalDoMes,
     descontoPorMes, escada, rankings,
     participacoes, mesesDaCurva, curvaMedia, distribuiCurva,
-    clientesOportunidades, historicoMatricula, diasEntre, pagaramNaoPagaram, pagaramNaoPagaramMeses, valoresPorMes, negociacao, faixaNum, montaReceber, analisaReceber, situacaoPadrao, colunasReceber,
+    clientesOportunidades, historicoMatricula, diasEntre, pagaramNaoPagaram, pagaramNaoPagaramMeses, valoresPorMes, negociacao, economiasPorDia, faixaNum, montaReceber, analisaReceber, situacaoPadrao, colunasReceber,
     ocrNumero, ocrReais, lePrintPrevia, lePrintBI,
     MASCARA_MES, comparaGrupos, tabelaBI, porMatricula, mesesMesmosUteis, fracaoAteDias, fracaoDiasRestantes, pareto,
   };

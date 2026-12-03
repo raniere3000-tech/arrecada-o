@@ -744,6 +744,35 @@
     $(el).innerHTML = `<thead><tr>${cab.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${linhas.join("")}</tbody>`;
   }
 
+  // Orçado de economias do mês (linha do RF com "ECONOMIA" na rubrica), da mesma planilha escolhida para o orçado; "" = soma das SUPs
+  function orcadoEcoMensal(mes, sup) {
+    const f = fonteAtiva(mes), L = (E.res.orcadosEco || []).filter((o) => o.fonte === f && o.mes === mes && (!sup ? R.SUPS.includes(o.sup) : o.sup === sup));
+    return L.length ? L.reduce((a, o) => a + o.valor, 0) : null;
+  }
+  // Orçado × Realizado de economias (Resumo): o orçado do mês dividido pelos dias úteis com a mesma curva da arrecadação;
+  // realizado = economias (TOTAL_ECO do cadastro) das matrículas que pagaram, no 1º dia útil marcado em que pagaram
+  function desenhaOrcEco(dias, pesos, cal, ult, mk, sel, verOrc) {
+    const d = E.res.dados, mi = idxMes(E.mes), eco = C.economiasPorDia(d, mi, mk, sel);
+    const orcM = filtroParcial() ? null : orcadoEcoMensal(E.mes, E.sup), temOrc = orcM != null && verOrc;
+    const orcDia = (k) => (orcM != null ? pesos[k] * orcM : NaN);
+    let orcAte = 0, real = 0;
+    for (const k of dias) { orcAte += orcDia(k); real += eco[k]; }
+    const linha = (rot, du, o, a, temDado, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}>${td(rot, "rot")}${td(du, "du")}${temOrc ? td(fmt(o)) : ""}${td(temDado ? fmt(a) : "")}`
+      + (temOrc ? (temDado ? tdNum(a - o, fmt) + tdNum(o ? a / o - 1 : NaN, pct) : td("") + td("")) : "") + "</tr>";
+    const rows = dias.map((k) => (k === 0 ? linha(`Fins de semana e feriados (${cal.naoUteis})`, 0, orcDia(0), eco[0], true)
+      : linha(C.rotuloDia(cal.dataDoDia[k]), k, orcDia(k), eco[k], k <= ult)));
+    rows.push(`<tr class="total">${td("Total", "rot")}${td("")}${temOrc ? td(fmt(orcAte)) : ""}${td(fmt(real))}${temOrc ? tdNum(real - orcAte, fmt) + tdNum(orcAte ? real / orcAte - 1 : NaN, pct) : ""}</tr>`);
+    $("tituloOrcEco").textContent = verOrc ? "Orçado × Realizado — Economias" : "Realizado — Economias";
+    tabela("tOrcEco", temOrc ? ["Data", "Dia útil", "Orçado dia", "Economias dia", "Dif", "Δ (%)"] : ["Data", "Dia útil", "Economias dia"], rows);
+    const semOrc = filtroParcial() ? "o orçado é por superintendência (Cidade e Subcategoria = Todas)"
+      : `sem a linha de economias (rubrica com “Economia” no nome) em ${fonteAtiva(E.mes) === DIGITADO ? "Digitado" : fonteAtiva(E.mes)} para ${C.rotuloMes(E.mes)}`;
+    $("notaOrcEco").textContent = verOrc && orcM == null ? `(${semOrc})` : "";
+    const ei = d.ecoInfo, com = ei ? ei.com[mi] || 0 : 0;
+    $("rodapeOrcEco").textContent = !com ? "Sem a coluna TOTAL_ECO no cadastro da pasta: as economias ficam zeradas."
+      : `Economias = TOTAL_ECO do cadastro das matrículas pagantes, contadas no 1º dia útil marcado em que pagaram (o total do mês é o do quadro Economias pagantes). `
+        + (orcM != null ? `Orçado mensal: ${fmt(orcM)} economias; cada dia segue a mesma curva do orçado da arrecadação.` : "");
+  }
+
   // ----- Resumo -----
   function desenhaResumo() {
     const d = E.res.dados, mi = idxMes(E.mes), mk = marcas(), cal = C.calendario(E.mes), sel = selCalc();
@@ -786,6 +815,8 @@
       return a + c[0] + c[1] + c[3] + "</tr>";
     }));
     tabela("tOrc", verOrc ? ["Data", "Dia útil", "Orçado dia", "Arrecadação dia", "Dif", "Δ (%)"] : ["Data", "Dia útil", "Arrecadação dia"], rows.map(soReal));
+
+    desenhaOrcEco(dias, pesos, cal, ult, mk, sel, verOrc);
 
     // clientes, contas e ticket: mês escolhido e os dois anteriores, até o mesmo dia útil
     const meses = [C.mesAnterior(E.mes, 2), C.mesAnterior(E.mes, 1), E.mes];

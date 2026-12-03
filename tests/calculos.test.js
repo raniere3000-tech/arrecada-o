@@ -179,6 +179,9 @@ test("economias pagantes: soma o TOTAL_ECO do cadastro das ligações que pagara
   assert.equal(t.economias, 4);
   assert.equal(d.ecoInfo.com[0], 2); assert.equal(d.ecoInfo.sem[0], 1);
   assert.equal(C.totalDoMes(d, 0, tudo, C.mascaraAte(1, true)).economias, 3);   // até o dia útil 1: só a ligação 1
+  const pd = C.economiasPorDia(d, 0, tudo, C.mascaraAte(23, true));                // novas no dia: 1º dia em que pagou
+  assert.deepEqual([pd[1], pd[2], pd[3]], [3, 1, 0]);
+  assert.deepEqual([...C.economiasPorDia(d, 0, tudo, C.mascaraAte(23, true) & ~2)].slice(1, 3), [0, 4]);   // sem o dia 1: a ligação 1 entra no dia 2
 });
 
 test("a mesma ligação em dois arquivos do mês conta uma vez como cliente", () => {

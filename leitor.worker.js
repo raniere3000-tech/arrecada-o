@@ -383,7 +383,7 @@ function refDaCelula(v) {                              // data (Date, serial do 
 // formato). A superintendência vem da coluna SUP (LAGOS = Interior); se ela não for uma superintendência do painel, vale o
 // nome da aba (ex.: aba "Leste"). Devolve também as abas lidas (aba Dados).
 async function leOrcado(file) {
-  const livro = leLivro(await file.arrayBuffer()), out = [], abas = [];
+  const livro = leLivro(await file.arrayBuffer()), out = [], abas = [], eco = [];
   const supDe = (t) => { const k = C.chave(t); return k === "LAGOS" ? "INTERIOR" : R.SUPS.find((x) => k === x || k.includes(x)) || (k.includes("LAGOS") ? "INTERIOR" : ""); };
   for (const aba of livro.SheetNames) {
     const linhas = linhasDaAba(livro, aba), cab = achaCabecalho(linhas, COLS_ORCADO);
@@ -393,16 +393,18 @@ async function leOrcado(file) {
     let n = 0;
     for (let i = cab.i + 1; i < linhas.length; i++) {
       const l = linhas[i];
-      if (!l || !C.ehLinhaArrecadacao(l[r])) continue;
+      // linha da arrecadação → out; linha de economias (rubrica com "ECONOMIA" no nome) → eco (Orçado × Realizado de economias)
+      const ehEco = !!l && C.chave(l[r] == null ? "" : l[r]).includes("ECONOMIA");
+      if (!l || (!ehEco && !C.ehLinhaArrecadacao(l[r]))) continue;
       const sup = supDe(l[s]) || supDe(aba) || C.chave(l[s]);
       for (const [j, ref] of colMes) {
         const v = C.numeroBR(l[j] == null ? "" : l[j]);
-        if (isFinite(v)) { out.push({ sup, mes: ref, valor: v, aba }); n++; }
+        if (isFinite(v)) { (ehEco ? eco : out).push({ sup, mes: ref, valor: v, aba }); n++; }
       }
     }
     if (n) abas.push(aba);
   }
-  out.abas = abas;
+  out.abas = abas; out.eco = eco;
   return out;
 }
 
@@ -632,7 +634,7 @@ async function processa(itens) {
     arquivos.push({ rel: item.rel, file: item.file, tamanho: item.file.size, ...info });
   }
 
-  const perfis = new Map(), perfisAtu = new Map(), descontos = new Map(), orcados = [], cadastro = new Map(), economias = new Map();
+  const perfis = new Map(), perfisAtu = new Map(), descontos = new Map(), orcados = [], orcadosEco = [], cadastro = new Map(), economias = new Map();
   // perfil do cliente: o congelado (set/2026, o arquivo de sempre, lido também pelo BI) e o atualizado (planilha de perfil com
   // ATUALIZADO no nome, na pasta principal). Mais de um atualizado: vale o mais recente (data no nome ou de modificação).
   const ehAtu = (a) => a.tipo === "perfil" && C.chave(a.file.name).includes("ATUALIZADO");
@@ -658,8 +660,8 @@ async function processa(itens) {
         const o = await leOrcado(a.file);
         a.abas = o.abas;
         const fonte = a.rel.split("/").pop().replace(/\.[^.]+$/, "");
-        o.forEach((x) => { x.arquivo = a.rel; x.fonte = fonte; });
-        orcados.push(...o);
+        [...o, ...o.eco].forEach((x) => { x.arquivo = a.rel; x.fonte = fonte; });
+        orcados.push(...o); orcadosEco.push(...o.eco);
         a.registros = o.length;
         if (!o.length) { a.tipo = "ignorado"; a.motivo = "planilha de orçado sem a linha da arrecadação"; }
       }
@@ -785,7 +787,7 @@ async function processa(itens) {
     cruzamento = C.cruzaFaturamento(exportsFat, dados.analise.pagamentos, dados.meses);
   }
   return {
-    dados, orcados, cruzamento, receberInfo, receberMapas,
+    dados, orcados, orcadosEco, cruzamento, receberInfo, receberMapas,
     temPerfil: perfis.size > 0, temDesconto: descontos.size > 0, perfilInfo,
     cadastroInfo: cadastro.size ? { matriculas: cadastro.size, porSup: [...cadastro.values()].reduce((o, x) => ((o[x] = (o[x] || 0) + 1), o), {}) } : null,
     cadastroMapa: cadastro.size ? cadastro : null,
