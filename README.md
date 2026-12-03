@@ -12,9 +12,10 @@ para a internet: tudo é processado no navegador.
   completas por matrículas ou a base completa dos meses marcados, a base de oportunidades: pagaram num mês e não pagaram em outro;
   e o comparativo por mês: uma linha por matrícula e uma coluna de valor por mês; as duas podem trazer endereço,
   grupo e rota do faturamento mais recente e, no fim, o saldo vencido e a SIT_LIG da base de contas a receber).
-- **Cadastro**: planilha ou CSV com NUM_LIGACAO e SUPERINTENDENCIA. **Não define a superintendência**: ela vem só da cidade
-  (Zona do arquivo de arrecadação; Leste = Tanguá, São Gonçalo, Maricá, Itaboraí, Saquarema e Rio de Janeiro; Magé fica em Sem SUP).
-  O cadastro serve para as economias (TOTAL_ECO), o nome e as colunas dos analíticos.
+- **Cadastro**: planilha ou CSV com NUM_LIGACAO e SUPERINTENDENCIA (ou DEPARABAIRROS.SUP FINAL, que tem preferência). O Interior vai
+  só pela cidade (como no BI); nas cidades da Leste (Tanguá, São Gonçalo, Maricá, Itaboraí, Saquarema, Rio de Janeiro), a
+  superintendência de cada matrícula vem do cadastro (no Rio, só Paquetá é Leste); fora do cadastro = Sem SUP. Magé = Sem SUP.
+  O cadastro também dá as economias (TOTAL_ECO), o nome e as colunas dos analíticos.
 - **Perfil do cliente (cluster)**: o congelado (set/2026) é o arquivo de sempre (`Cluster_Cliente_Lagos - 08.08.xlsx`, na subpasta
   que o Power BI também lê); o atualizado é uma planilha com as mesmas colunas e **ATUALIZADO** no nome, na pasta principal
   (ex.: `Cluster_Cliente_ATUALIZADO.xlsx`). O seletor da aba Perfil de pagamento troca entre os dois sem reler a pasta; vale

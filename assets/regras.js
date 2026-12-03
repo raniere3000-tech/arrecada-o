@@ -34,11 +34,13 @@
   // LAGOS é o Interior (orçado e faturamento do Interior); as outras ficam com o nome do cadastro (sem orçado).
   // Em branco ou "-": a matrícula fica sem SUP.
   const SUP_DO_CADASTRO = { LAGOS: "INTERIOR", INTERIOR: "INTERIOR", LESTE: "LESTE" };
-  // A superintendência vem SÓ da cidade (Zona do arquivo de arrecadação), para Interior e Leste: o cadastro não muda a SUP de
-  // nenhuma matrícula (serve para economias, nomes e colunas dos analíticos). Leste = Tanguá, São Gonçalo, Maricá, Itaboraí,
-  // Saquarema e Rio de Janeiro; Magé e zonas fora da tabela ficam em "Sem SUP".
-  const SUPS_PELA_CIDADE = ["INTERIOR", "LESTE"];
-  const SUP_PELO_CADASTRO = false;
+  // Superintendência: no Interior, só pela cidade (Zona do arquivo de arrecadação), como no BI. Nas cidades da Leste (Tanguá,
+  // São Gonçalo, Maricá, Itaboraí, Saquarema e Rio de Janeiro / Rio de Janeiro - A), vale o cadastro: a coluna
+  // "DEPARABAIRROS.SUP FINAL" (cidade e bairro; ex.: no Rio só Paquetá é Leste), ou SUPERINTENDENCIA quando ela não existe.
+  // Matrícula fora do cadastro (ou em branco) = "Sem SUP". Magé e zonas fora da tabela: "Sem SUP", sem olhar o cadastro.
+  const SUPS_PELA_CIDADE = ["INTERIOR"];
+  const ZONAS_SUP_PELO_CADASTRO = ["LESTE"];
+  const supPeloCadastro = (supZona) => ZONAS_SUP_PELO_CADASTRO.includes(supZona);
   function supDoCadastro(t) {
     const s = String(t == null ? "" : t).trim().replace(/^'+/, "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
     if (!s || /^[-–—]+$/.test(s)) return "";
@@ -112,6 +114,6 @@
   }
 
   return { CATEGORIAS_FATURAMENTO, GRUPO_NO_CRUZAMENTO, SITUACOES_FORA_DO_FATURAMENTO,
-    ZONAS, SUPS, SEM_SUP, SUP_DO_CADASTRO, SUPS_PELA_CIDADE, SUP_PELO_CADASTRO, supDoCadastro, SUBCATEGORIAS, SEM_CLASSIFICACAO, SEM_PERFIL, ORDEM_SUBCATEGORIAS, ORDEM_PERFIS,
+    ZONAS, SUPS, SEM_SUP, SUP_DO_CADASTRO, SUPS_PELA_CIDADE, supPeloCadastro, supDoCadastro, SUBCATEGORIAS, SEM_CLASSIFICACAO, SEM_PERFIL, ORDEM_SUBCATEGORIAS, ORDEM_PERFIS,
     TIPOS_CONTA, FERIADOS_EXTRAS, feriados };
 });

@@ -445,7 +445,7 @@
     const d = res.dados, avisos = [];
     if (!res.temDesconto) avisos.push("Planilha de desconto comercial não encontrada: a arrecadação aparece sem o desconto.");
     if (!res.temPerfil) avisos.push("Planilha de perfil do cliente (Cluster) não encontrada: todos aparecem como “Sem perfil”.");
-    if (res.cadastroInfo) avisos.push(`Cadastro (a superintendência vem da cidade da arrecadação, não do cadastro): ${fmt(res.cadastroInfo.matriculas)} matrículas (${Object.entries(res.cadastroInfo.porSup)
+    if (res.cadastroInfo) avisos.push(`Superintendência da Leste pelo cadastro (SUP FINAL; Interior pela cidade): ${fmt(res.cadastroInfo.matriculas)} matrículas (${Object.entries(res.cadastroInfo.porSup)
       .sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(nomeSup(k))} ${fmt(v)}`).join(", ")}); o Interior vai só pela cidade, como no BI (o cadastro não vale lá); nas outras cidades vale o cadastro e, fora dele, “Sem SUP”.`);
     else avisos.push("Sem planilha de cadastro com a SUPERINTENDENCIA: a superintendência vem da cidade.");
     if (!res.orcados.length) avisos.push("Nenhuma planilha de orçado (RF) com a linha da arrecadação: digite o orçado do mês no Resumo (Orçado do mês e curva).");

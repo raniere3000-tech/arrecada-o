@@ -116,7 +116,7 @@ function respondeClientes(o) {
     const passa = (l, v) => !l || !l.length || l.includes(v);           // listas dos filtros de vários itens (vazia = todas)
     const supDe = (x) => {                            // a mesma regra da arrecadação (calculos.js, LeituraArquivo.adiciona)
       const sc = sup.get(x.cidade);
-      if (!R.SUP_PELO_CADASTRO || !cadastroSup || R.SUPS_PELA_CIDADE.includes(sc)) return sc;
+      if (!cadastroSup || !R.supPeloCadastro(sc)) return sc;
       const s = cadastroSup.get(C.ligacao(String(x.lig)));
       return !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? sc : s;
     };
@@ -190,9 +190,16 @@ function linhasDaAba(livro, aba) {
   return XLSX.utils.sheet_to_json(livro.Sheets[aba], { header: 1, raw: true, defval: null, blankrows: false });
 }
 // Acha a linha de cabeçalho (até a 15ª) que tenha todas as colunas pedidas; devolve { i, idx: {COL: posição} }
+// Cabeçalho em chaves (sem acento, maiúsculas, sem espaços). Cadastro com a coluna "DEPARABAIRROS.SUP FINAL" (SUP final pela
+// cidade e bairro): ela faz o papel de SUPERINTENDENCIA (a SUPERINTENDENCIA original, se houver, fica de lado).
+function chavesCab(l) {
+  const ch = (l || []).map(C.chave);
+  if (ch.some((c) => c.endsWith("SUPFINAL"))) return ch.map((c) => (c.endsWith("SUPFINAL") ? "SUPERINTENDENCIA" : c === "SUPERINTENDENCIA" ? "SUPERINTENDENCIAORIGINAL" : c));
+  return ch;
+}
 function achaCabecalho(linhas, colunas) {
   for (let i = 0; i < Math.min(linhas.length, 15); i++) {
-    const ch = (linhas[i] || []).map(C.chave), idx = {};
+    const ch = chavesCab(linhas[i]), idx = {};
     for (const c of colunas) { const p = ch.indexOf(c); if (p < 0) break; idx[c] = p; }
     if (Object.keys(idx).length === colunas.length) return { i, idx, ch };
   }
@@ -211,7 +218,7 @@ async function classifica(item) {
   if (e === "csv" || e === "txt") {
     const linhas = await primeirasLinhas(file);
     if (ehArrecadacao(linhas[0] || "")) return { tipo: C.chave(rel).includes("DIARI") ? "diaria" : "acumulada" };
-    const iCad = linhas.findIndex((l) => { const cs = l.split(/[;,\t]/).map(C.chave);   // cadastro, e não desconto/perfil/receber com a SUP
+    const iCad = linhas.findIndex((l) => { const cs = chavesCab(l.split(/[;,\t]/));   // cadastro, e não desconto/perfil/receber com a SUP
       return COLS_CAD_SUP.every((c) => cs.includes(c)) && ![COLS_DESCONTO, COLS_PERFIL, COLS_RECEBER].some((t) => t.every((c) => cs.includes(c))); });
     if (iCad >= 0) return { tipo: "cadastro", csv: true };
     const iFat = linhas.findIndex(ehFaturamento);
@@ -323,7 +330,7 @@ async function leCadastro(arq, mapa, economias) {
     await linhasDoArquivo(arq.file, (linha) => {
       if (!idx) {
         sep = [";", "\t", ","].find((x) => linha.includes(x)) || ";";
-        const ch = linha.split(sep).map(C.chave);
+        const ch = chavesCab(linha.split(sep));
         if (!COLS_CAD_SUP.every((c) => ch.includes(c))) return;    // título antes do cabeçalho
         idx = { lig: ch.indexOf("NUMLIGACAO"), sup: ch.indexOf("SUPERINTENDENCIA"), eco: ixEco(ch) };
         return;
@@ -595,7 +602,7 @@ async function leFaturamento(file, aoLer) {
 }
 
 // ---------- cache: o que cada CSV exportou fica no navegador (IndexedDB); arquivo igual não é lido de novo ----------
-const CACHE_VERSAO = 12;                                // 12: SUP só pela cidade da arrecadação (Magé fora); 11: contas pagas por ligação (base do BI por matrícula); 10: perfil atualizado
+const CACHE_VERSAO = 13;                                // 13: SUP da Leste pelo cadastro (SUP FINAL); 12: SUP só pela cidade da arrecadação (Magé fora); 11: contas pagas por ligação (base do BI por matrícula); 10: perfil atualizado
 const CACHE_FATURAMENTO = 4;                           // cache do faturamento é separado: muda sem reler a arrecadação
 const banco = () => new Promise((ok, erro) => {
   const r = indexedDB.open("arrecadacao_cache", 1);
@@ -862,7 +869,7 @@ async function conferirMatriculas({ ligs, sups, cidades, grupos, meses, sel }) {
     let z = zonas.get(zona);
     if (!z) { z = C.zonaInfo(zona); zonas.set(zona, z); }
     const [cidade, supZona] = z;
-    if (!R.SUP_PELO_CADASTRO || !cadastroSup || R.SUPS_PELA_CIDADE.includes(supZona)) return [cidade, supZona];
+    if (!cadastroSup || !R.supPeloCadastro(supZona)) return [cidade, supZona];
     const s = cadastroSup.get(C.ligacao(lig));
     return [cidade, !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? supZona : s];
   };
@@ -923,7 +930,7 @@ async function extraiMensal({ mes, sups, cidades, grupos }) {
     let z = zonas.get(zona);
     if (!z) { z = C.zonaInfo(zona); zonas.set(zona, z); }
     const [cidade, supZona] = z;
-    if (!R.SUP_PELO_CADASTRO || !cadastroSup || R.SUPS_PELA_CIDADE.includes(supZona)) return [cidade, supZona];
+    if (!cadastroSup || !R.supPeloCadastro(supZona)) return [cidade, supZona];
     const s = cadastroSup.get(C.ligacao(lig));
     return [cidade, !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? supZona : s];
   };
@@ -1180,7 +1187,7 @@ async function cadastroDe(ligs) {
       if (a.csv) {
         let cab = null, sep = ";";
         await linhasDoArquivo(a.file, (t) => {
-          if (!cab) { sep = [";", "\t", ","].find((x) => t.includes(x)) || ";"; const c = t.split(sep); if (COLS_CAD_SUP.every((x) => c.map(C.chave).includes(x))) cab = c.map((x) => x.replace(/"/g, "")); return; }
+          if (!cab) { sep = [";", "\t", ","].find((x) => t.includes(x)) || ";"; const c = t.split(sep); if (COLS_CAD_SUP.every((x) => chavesCab(c).includes(x))) cab = c.map((x) => x.replace(/"/g, "")); return; }
           linha(t.split(sep).map((x) => x.replace(/"/g, "")), cab);
         }, () => {});
       } else if (a.fluxo || a.file.size > XLSX_GRANDE) {
