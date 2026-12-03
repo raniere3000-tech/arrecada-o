@@ -116,7 +116,7 @@ function respondeClientes(o) {
     const passa = (l, v) => !l || !l.length || l.includes(v);           // listas dos filtros de vários itens (vazia = todas)
     const supDe = (x) => {                            // a mesma regra da arrecadação (calculos.js, LeituraArquivo.adiciona)
       const sc = sup.get(x.cidade);
-      if (!cadastroSup || R.SUPS_PELA_CIDADE.includes(sc)) return sc;
+      if (!R.SUP_PELO_CADASTRO || !cadastroSup || R.SUPS_PELA_CIDADE.includes(sc)) return sc;
       const s = cadastroSup.get(C.ligacao(String(x.lig)));
       return !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? sc : s;
     };
@@ -595,7 +595,7 @@ async function leFaturamento(file, aoLer) {
 }
 
 // ---------- cache: o que cada CSV exportou fica no navegador (IndexedDB); arquivo igual não é lido de novo ----------
-const CACHE_VERSAO = 11;                                // 11: contas pagas por ligação (base do BI por matrícula); 10: perfil atualizado
+const CACHE_VERSAO = 12;                                // 12: SUP só pela cidade da arrecadação (Magé fora); 11: contas pagas por ligação (base do BI por matrícula); 10: perfil atualizado
 const CACHE_FATURAMENTO = 4;                           // cache do faturamento é separado: muda sem reler a arrecadação
 const banco = () => new Promise((ok, erro) => {
   const r = indexedDB.open("arrecadacao_cache", 1);
@@ -862,7 +862,7 @@ async function conferirMatriculas({ ligs, sups, cidades, grupos, meses, sel }) {
     let z = zonas.get(zona);
     if (!z) { z = C.zonaInfo(zona); zonas.set(zona, z); }
     const [cidade, supZona] = z;
-    if (!cadastroSup || R.SUPS_PELA_CIDADE.includes(supZona)) return [cidade, supZona];
+    if (!R.SUP_PELO_CADASTRO || !cadastroSup || R.SUPS_PELA_CIDADE.includes(supZona)) return [cidade, supZona];
     const s = cadastroSup.get(C.ligacao(lig));
     return [cidade, !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? supZona : s];
   };
@@ -923,7 +923,7 @@ async function extraiMensal({ mes, sups, cidades, grupos }) {
     let z = zonas.get(zona);
     if (!z) { z = C.zonaInfo(zona); zonas.set(zona, z); }
     const [cidade, supZona] = z;
-    if (!cadastroSup || R.SUPS_PELA_CIDADE.includes(supZona)) return [cidade, supZona];
+    if (!R.SUP_PELO_CADASTRO || !cadastroSup || R.SUPS_PELA_CIDADE.includes(supZona)) return [cidade, supZona];
     const s = cadastroSup.get(C.ligacao(lig));
     return [cidade, !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? supZona : s];
   };

@@ -634,26 +634,25 @@ test("filtros de vários itens: listas de superintendências, cidades e subcateg
   perto(tot({ sup: "LESTE" }), 40);                                                                   // um valor só continua valendo
 });
 
-test("superintendência pelo cadastro: Interior só pela cidade (como no BI); nas outras cidades, o cadastro e fora dele Sem SUP", () => {
+test("superintendência só pela cidade da arrecadação: o cadastro não muda a SUP; Magé fora", () => {
   assert.equal(R.supDoCadastro("LAGOS"), "INTERIOR");
   assert.equal(R.supDoCadastro(" Leste "), "LESTE");
-  assert.equal(R.supDoCadastro("BAIXADA 01"), "BAIXADA 01");
   assert.equal(R.supDoCadastro("'-"), "");
-  assert.equal(R.supDoCadastro(""), "");
+  assert.equal(C.zonaInfo("11-MAGE")[1], R.SEM_SUP);
+  for (const z of ["19-TANGUA", "16-SAO GONCALO", "12-MARICA", "9-ITABORAI", "18-SAQUAREMA", "1-RIO DE JANEIRO"]) assert.equal(C.zonaInfo(z)[1], "LESTE");
   const cad = new Map([[C.ligacao("1"), "INTERIOR"], [C.ligacao("2"), "LESTE"], [C.ligacao("3"), "COMUNIDADES"]]);
   const monta = (cadastro) => {
     const l = new C.LeituraArquivo(null, cadastro);
     for (const lig of [1, 2, 3, 4]) l.adiciona(linha(lig, "01/10/2026", `${lig}0,00`));             // Rio Bonito (Interior): 100 no total
-    for (const lig of [1, 2, 3, 5]) l.adiciona(linha(lig, "01/10/2026", `${lig},00`, { zona: "9-ITABORAI" }));   // Itaboraí (Leste)
+    for (const lig of [1, 2, 3, 5]) l.adiciona(linha(lig, "01/10/2026", `${lig},00`, { zona: "9-ITABORAI" }));   // Itaboraí (Leste): 11
+    l.adiciona(linha(2, "01/10/2026", "7,00", { zona: "11-MAGE" }));                                // Magé: Sem SUP, mesmo Leste no cadastro
     const a = new C.Agregador(); a.junta(l.exporta()); return a.resultado(new Map());
   };
   const tot = (d, sup) => C.totalDoMes(d, d.meses.indexOf("2026-10"), C.marcaCombos(d, { sup }), 1 << 1).valor;
-  const d = monta(cad);
-  perto(tot(d, "INTERIOR"), 100);              // cidade do Interior: tudo Interior, o cadastro não vale (nem a 2, que é Leste nele)
-  perto(tot(d, "LESTE"), 1 + 2);               // Itaboraí: a 2 (Leste no cadastro) e a 1 (Interior no cadastro, mas cidade da Leste)
-  perto(tot(d, "COMUNIDADES"), 3); perto(tot(d, R.SEM_SUP), 5);   // a 5 fora do cadastro: Sem SUP
-  const semCad = monta(null);
-  perto(tot(semCad, "INTERIOR"), 100); perto(tot(semCad, "LESTE"), 11);    // sem cadastro: pela cidade
+  for (const d of [monta(cad), monta(null)]) {
+    perto(tot(d, "INTERIOR"), 100); perto(tot(d, "LESTE"), 11); perto(tot(d, R.SEM_SUP), 7);
+    perto(tot(d, "COMUNIDADES"), 0);
+  }
 });
 
 test("projeção pelos dias úteis restantes: ritmo dos dias que faltam, com peso maior nos meses com os mesmos dias úteis", () => {

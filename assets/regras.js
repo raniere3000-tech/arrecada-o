@@ -18,7 +18,7 @@
     "8-DUAS BARRAS": ["DUAS BARRAS", "INTERIOR"],
     "9-ITABORAI": ["ITABORAI", "LESTE"],
     "10-ITAOCARA": ["ITAOCARA", "INTERIOR"],
-    "11-MAGE": ["MAGE", "LESTE"],
+    "11-MAGE": ["MAGE", "SEM SUP"],                       // fora da Leste e do Interior
     "12-MARICA": ["MARICA", "LESTE"],
     "13-MIRACEMA": ["MIRACEMA", "INTERIOR"],
     "14-RIO BONITO": ["RIO BONITO", "INTERIOR"],
@@ -34,10 +34,11 @@
   // LAGOS é o Interior (orçado e faturamento do Interior); as outras ficam com o nome do cadastro (sem orçado).
   // Em branco ou "-": a matrícula fica sem SUP.
   const SUP_DO_CADASTRO = { LAGOS: "INTERIOR", INTERIOR: "INTERIOR", LESTE: "LESTE" };
-  // Superintendências que ignoram o cadastro e vão só pela cidade (zona da arrecadação), como no BI: toda matrícula de cidade
-  // do Interior é Interior, e o cadastro não põe no Interior matrícula de outra cidade. Nas outras cidades (Leste, em
-  // validação) vale o cadastro; fora dele, "Sem SUP".
-  const SUPS_PELA_CIDADE = ["INTERIOR"];
+  // A superintendência vem SÓ da cidade (Zona do arquivo de arrecadação), para Interior e Leste: o cadastro não muda a SUP de
+  // nenhuma matrícula (serve para economias, nomes e colunas dos analíticos). Leste = Tanguá, São Gonçalo, Maricá, Itaboraí,
+  // Saquarema e Rio de Janeiro; Magé e zonas fora da tabela ficam em "Sem SUP".
+  const SUPS_PELA_CIDADE = ["INTERIOR", "LESTE"];
+  const SUP_PELO_CADASTRO = false;
   function supDoCadastro(t) {
     const s = String(t == null ? "" : t).trim().replace(/^'+/, "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
     if (!s || /^[-–—]+$/.test(s)) return "";
@@ -111,6 +112,6 @@
   }
 
   return { CATEGORIAS_FATURAMENTO, GRUPO_NO_CRUZAMENTO, SITUACOES_FORA_DO_FATURAMENTO,
-    ZONAS, SUPS, SEM_SUP, SUP_DO_CADASTRO, SUPS_PELA_CIDADE, supDoCadastro, SUBCATEGORIAS, SEM_CLASSIFICACAO, SEM_PERFIL, ORDEM_SUBCATEGORIAS, ORDEM_PERFIS,
+    ZONAS, SUPS, SEM_SUP, SUP_DO_CADASTRO, SUPS_PELA_CIDADE, SUP_PELO_CADASTRO, supDoCadastro, SUBCATEGORIAS, SEM_CLASSIFICACAO, SEM_PERFIL, ORDEM_SUBCATEGORIAS, ORDEM_PERFIS,
     TIPOS_CONTA, FERIADOS_EXTRAS, feriados };
 });

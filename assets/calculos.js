@@ -202,7 +202,7 @@
       let sup = this.supDaZona.get(zona);
       if (sup === undefined) { sup = zonaInfo(zona)[1]; this.supDaZona.set(zona, sup); }
       let supCad = "";
-      if (this.cadastro && !R.SUPS_PELA_CIDADE.includes(sup)) {
+      if (R.SUP_PELO_CADASTRO && this.cadastro && !R.SUPS_PELA_CIDADE.includes(sup)) {
         const s = this.cadastro.get(ligacao(r.lig));
         supCad = !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? "" : s;
       }
