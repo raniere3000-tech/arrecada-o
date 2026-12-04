@@ -3568,8 +3568,63 @@
       mostraAba(abaAntes);
     }
   }
+  // Slide "Arrecadação Fechamento/Parcial" (Interior e Leste lado a lado, para colar na apresentação): para cada SUP, o orçado
+  // mensal, o realizado nos dias marcados e o quadro Orçado × Realizado do Resumo, com o mês, os dias e a subcategoria do filtro
+  // (a cidade fica em todas: cada SUP tem as suas). Imagem 1600 × 900 (16:9).
+  async function fotoSlideSups(tipo) {
+    const antes = { sups: E.sups, cidades: E.cidades }, cal = C.calendario(E.mes);
+    const N = C.diasDaMascara(E.sel).filter((k) => k > 0 && k <= cal.uteis).reduce((a, k) => Math.max(a, k), 0);
+    const detalhe = `dias úteis ${rotuloSel((E.sel & C.mascaraAte(cal.uteis, true)) >>> 0)}${N && cal.dataDoDia[N] ? " · até " + dataBR(cal.dataDoDia[N]) : ""} · ${C.rotuloMes(E.mes)}`
+      + (E.grupos.length ? ` · ${E.grupos.length <= 2 ? E.grupos.join(" + ") : E.grupos.length + " subcategorias"}` : "");
+    const slide = document.createElement("div");
+    slide.className = "pdf-capa slide-sups";
+    slide.innerHTML = `<div class="slide-sups-tit">Arrecadação ${esc(tipo)}</div><div class="slide-sups-sub">${esc(detalhe)}</div><div class="pdf-capa-cols"></div>`
+      + `<div class="slide-sups-rod">${esc(mesLongo(E.mes))}</div>`;
+    const cols = slide.querySelector(".pdf-capa-cols");
+    try {
+      for (const sup of ["INTERIOR", "LESTE"]) {
+        E.sups = [sup]; E.cidades = [];
+        montaFiltros(); mostraAba("resumo"); await quadro();
+        const col = document.createElement("div"), k = $("kpis").children;
+        col.className = "pdf-capa-col " + (sup === "LESTE" ? "cap-leste" : "cap-interior");
+        col.innerHTML = `<div class="pdf-capa-tag">${esc(nomeSup(sup).toUpperCase())}</div>`;
+        const kp = document.createElement("div"); kp.className = "kpis";
+        const orc = [...k].find((x) => /Orçado mensal/i.test(x.querySelector("span").textContent));
+        const real = [...k].find((x) => /Arrecadação nos dias/i.test(x.querySelector("span").textContent)).cloneNode(true);
+        real.querySelector("span").textContent = "Realizado";
+        real.querySelector("small").textContent = `dias úteis ${rotuloSel(selCalc())} de ${cal.uteis}`;
+        if (orc) kp.append(orc.cloneNode(true));
+        kp.append(real);
+        const tit = document.createElement("div"); tit.className = "slide-sups-tab"; tit.textContent = $("tituloOrc").textContent;
+        col.append(kp, tit, $("tOrc").cloneNode(true));
+        col.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
+        cols.append(col);
+      }
+    } finally {
+      E.sups = antes.sups; E.cidades = antes.cidades; montaFiltros();
+    }
+    document.body.append(slide);
+    document.body.classList.remove("sup-leste");      // cada lado com a cor dele (.cap-interior / .cap-leste)
+    await quadro();
+    try {
+      const cv = await window.html2canvas(slide, { scale: 2, backgroundColor: "#ffffff", windowWidth: 1600, width: 1600, height: 900 });
+      return cv;
+    } finally { slide.remove(); }
+  }
   async function prints(tipo) {
     if (tipo === "apresentacao") { await geraApresentacao(); return; }
+    if (tipo === "slidefech" || tipo === "slideparc") {
+      const rot = tipo === "slidefech" ? "Fechamento" : "Parcial";
+      const imagem = comAbas(async () => pngDe(await fotoSlideSups(rot)));
+      let copia = null;
+      try { if (navigator.clipboard && window.ClipboardItem) copia = navigator.clipboard.write([new ClipboardItem({ "image/png": imagem })]); } catch (e) { copia = null; }
+      const blob = await imagem;
+      baixa(blob, `Arrecadacao_${rot}_Interior_e_Leste_${E.mes}.png`);
+      const copiou = copia ? await copia.then(() => true, () => false) : false;
+      toast(copiou ? `Slide <b>${rot} — Interior e Leste</b> copiado: cole na apresentação com Ctrl+V (também foi baixado em PNG).` : `Slide <b>${rot} — Interior e Leste</b> baixado em PNG.`);
+      desenha();
+      return;
+    }
     const nomeParte = (aba, cv) => nomePrint(aba) + (cv.titulo ? "_" + cv.titulo.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_") : "");
     if (PARTES_PRINT[tipo]) {                           // várias imagens: baixa todas (a área de transferência guarda uma só)
       const fotos = await comAbas(() => fotosDaAba(tipo));

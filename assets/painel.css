@@ -674,3 +674,15 @@ body.sup-leste .dias button.sel, body.sup-leste #dias button.extra.sel { backgro
 .btn.mini { padding: 2px 10px; font-size: 12px; margin-left: 6px; }
 .ng-acordeao { margin-top: 12px; }
 .ng-acordeao[open] summary { margin-bottom: 10px; }
+
+/* Slide "Arrecadação Fechamento/Parcial — Interior e Leste" (Prints): 1600 × 900, fundo branco */
+.pdf-capa.slide-sups { width: 1600px; height: 900px; box-sizing: border-box; padding: 34px 72px 0; background: #fff; overflow: hidden; }
+.slide-sups-tit { font-family: Arial, sans-serif; font-size: 64px; font-weight: 700; color: #14219c; line-height: 1.05; }
+.slide-sups-sub { font-size: 15px; color: #64748b; margin: 6px 0 20px; }
+.slide-sups .pdf-capa-cols { gap: 36px; }
+.slide-sups .kpis { gap: 24px; margin-bottom: 14px; }
+.slide-sups .kpi { box-shadow: none; border: 1px solid #dbe4ec; }
+.slide-sups-tab { font-size: 18px; font-weight: 700; color: #1A2740; margin: 0 0 6px; }
+.slide-sups table { width: 100%; font-size: 12px; }
+.slide-sups table td, .slide-sups table th { padding: 2px 6px; }
+.slide-sups-rod { position: absolute; left: 72px; bottom: 34px; font-size: 16px; color: #64748b; }
