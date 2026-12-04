@@ -745,9 +745,22 @@
   }
 
   // Orçado de economias do mês (linha do RF com "ECONOMIA" na rubrica), da mesma planilha escolhida para o orçado; "" = soma das SUPs
+  // Linhas de economias de uma SUP no mês: com mais de uma rubrica de economias, valem só as de "pagantes", se houver
+  function linhasEco(mes, sup) {
+    const f = fonteAtiva(mes), L = (E.res.orcadosEco || []).filter((o) => o.fonte === f && o.mes === mes && o.sup === sup);
+    const pag = L.filter((o) => C.chave(o.rubrica || "").includes("PAGANTE"));
+    return pag.length ? pag : L;
+  }
   function orcadoEcoMensal(mes, sup) {
-    const f = fonteAtiva(mes), L = (E.res.orcadosEco || []).filter((o) => o.fonte === f && o.mes === mes && (!sup ? R.SUPS.includes(o.sup) : o.sup === sup));
+    const L = (sup ? [sup] : R.SUPS).flatMap((x) => linhasEco(mes, x));
     return L.length ? L.reduce((a, o) => a + o.valor, 0) : null;
+  }
+  // de onde veio o orçado de economias de cada SUP (para conferir na planilha)
+  function origemEco(mes) {
+    return R.SUPS.map((x) => {
+      const L = linhasEco(mes, x);
+      return `${nomeSup(x)}: ${L.length ? fmt(L.reduce((a, o) => a + o.valor, 0)) + " (" + [...new Set(L.map((o) => `aba ${o.aba}, “${o.rubrica || "?"}”`))].join("; ") + ")" : "sem linha"}`;
+    }).join(" · ");
   }
   // Orçado × Realizado de economias (Resumo): o orçado do mês dividido pelos dias úteis com a mesma curva da arrecadação;
   // realizado = economias (TOTAL_ECO do cadastro) das matrículas que pagaram, no 1º dia útil marcado em que pagaram
@@ -768,9 +781,11 @@
       : `sem a linha de economias (rubrica com “Economia” no nome) em ${fonteAtiva(E.mes) === DIGITADO ? "Digitado" : fonteAtiva(E.mes)} para ${C.rotuloMes(E.mes)}`;
     $("notaOrcEco").textContent = verOrc && orcM == null ? `(${semOrc})` : "";
     const ei = d.ecoInfo, com = ei ? ei.com[mi] || 0 : 0;
-    $("rodapeOrcEco").textContent = !com ? "Sem a coluna TOTAL_ECO no cadastro da pasta: as economias ficam zeradas."
+    $("rodapeOrcEco").textContent = !com ? "Sem a coluna TOTAL_ECO no cadastro da pasta: as economias ficam zeradas. "
+        + ((E.res.orcadosEco || []).length ? `Linhas de economias em ${fonteAtiva(E.mes)} para ${C.rotuloMes(E.mes)} — ${origemEco(E.mes)}.` : "")
       : `Economias = TOTAL_ECO do cadastro das matrículas pagantes, contadas no 1º dia útil marcado em que pagaram (o total do mês é o do quadro Economias pagantes). `
-        + (orcM != null ? `Orçado mensal: ${fmt(orcM)} economias; cada dia segue a mesma curva do orçado da arrecadação.` : "");
+        + (orcM != null ? `Orçado mensal (${supsTexto()}): ${fmt(orcM)} economias; cada dia segue a mesma curva do orçado da arrecadação. ` : "")
+        + ((E.res.orcadosEco || []).length ? `Linhas de economias em ${fonteAtiva(E.mes)} para ${C.rotuloMes(E.mes)} — ${origemEco(E.mes)}.` : "");
   }
 
   // ----- Resumo -----

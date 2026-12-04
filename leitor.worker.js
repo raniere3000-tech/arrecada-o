@@ -397,16 +397,19 @@ async function leOrcado(file) {
     if (!cab) continue;
     const { SUP: s, RUBRICA: r } = cab.idx, colMes = [];
     linhas[cab.i].forEach((v, j) => { const ref = refDaCelula(v); if (ref && j !== s && j !== r) colMes.push([j, ref]); });
-    let n = 0;
+    let n = 0, supAnt = "";
     for (let i = cab.i + 1; i < linhas.length; i++) {
       const l = linhas[i];
+      // SUP em branco (célula mesclada no Excel): vale a da linha de cima
+      if (l && l[s] != null && String(l[s]).trim()) supAnt = supDe(l[s]) || C.chave(l[s]);
       // linha da arrecadação → out; linha de economias (rubrica com "ECONOMIA" no nome) → eco (Orçado × Realizado de economias)
       const ehEco = !!l && C.chave(l[r] == null ? "" : l[r]).includes("ECONOMIA");
       if (!l || (!ehEco && !C.ehLinhaArrecadacao(l[r]))) continue;
-      const sup = supDe(l[s]) || supDe(aba) || C.chave(l[s]);
+      const sup = supDe(l[s]) || (String(l[s] == null ? "" : l[s]).trim() ? "" : R.SUPS.includes(supAnt) ? supAnt : "") || supDe(aba) || C.chave(l[s]);
+      const rubrica = String(l[r]).trim();
       for (const [j, ref] of colMes) {
         const v = C.numeroBR(l[j] == null ? "" : l[j]);
-        if (isFinite(v)) { (ehEco ? eco : out).push({ sup, mes: ref, valor: v, aba }); n++; }
+        if (isFinite(v)) { (ehEco ? eco : out).push({ sup, mes: ref, valor: v, aba, rubrica }); n++; }
       }
     }
     if (n) abas.push(aba);
