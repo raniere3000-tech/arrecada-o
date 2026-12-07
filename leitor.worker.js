@@ -210,6 +210,20 @@ const COLS_RECEBER = ["NUMLIGACAO", "SALDOTOTAL", "FAIXADESCRICAO"];   // contas
 const COLS_CAD_SUP = ["NUMLIGACAO", "SUPERINTENDENCIA"];    // cadastro: superintendência de cada matrícula
 const COLS_PERFIL = ["NUMLIGACAO", "SEQRESPONSAVEL", "CLUSTERSALDO"];
 const COLS_ORCADO = ["SUP", "RUBRICA"];
+// Cabeçalho do orçado (RF): RUBRICA e a coluna da superintendência (SUP, SUPERINTENDENCIA ou outra que comece com SUP), até a
+// 60ª linha (planilhas com título, logos e linhas em branco em cima)
+function achaCabOrcado(linhas) {
+  for (let i = 0; i < Math.min(linhas.length, 60); i++) {
+    const ch = (linhas[i] || []).map(C.chave), r = ch.indexOf("RUBRICA");
+    if (r < 0) continue;
+    let sp = ch.indexOf("SUP");
+    if (sp < 0) sp = ch.indexOf("SUPERINTENDENCIA");
+    if (sp < 0) sp = ch.findIndex((c) => c.startsWith("SUP"));
+    if (sp >= 0) return { i, idx: { SUP: sp, RUBRICA: r }, ch };
+  }
+  return null;
+}
+const ehNomeRF = (nome) => /RF\s*0*\d+\s*T\s*\d{2}/i.test(nome || "");
 
 async function classifica(item) {
   const { file, rel } = item, e = ext(file.name);
@@ -245,11 +259,11 @@ async function classifica(item) {
       if (achaCabecalho(linhas, COLS_PERFIL)) return { tipo: "perfil", aba, fluxo: true };
       if (achaCabecalho(linhas, COLS_RECEBER)) return { tipo: "receber", aba };
       if (achaCabecalho(linhas, COLS_CAD_SUP)) return { tipo: "cadastro", aba, fluxo: true };
-      if (achaCabecalho(linhas, COLS_ORCADO)) return { tipo: "orcado", aba };
+      if (achaCabOrcado(linhas)) return { tipo: "orcado", aba };
     }
     return { tipo: "ignorado", motivo: "planilha não usada pelo painel (não é desconto, perfil do cliente, orçado, contas a receber nem cadastro com a superintendência)" };
   }
-  const livro = leLivro(await file.arrayBuffer(), inteira ? 0 : 16);
+  const livro = leLivro(await file.arrayBuffer(), inteira ? 0 : 60);
   for (const aba of livro.SheetNames) {
     const linhas = linhasDaAba(livro, aba);
     const guarda = inteira ? { livro } : {};
@@ -259,7 +273,15 @@ async function classifica(item) {
     if (achaCabecalho(linhas, COLS_PERFIL)) return { tipo: "perfil", aba, ...guarda };
     if (achaCabecalho(linhas, COLS_RECEBER)) return { tipo: "receber", aba };
     if (achaCabecalho(linhas, COLS_CAD_SUP)) return { tipo: "cadastro", aba };
-    if (achaCabecalho(linhas, COLS_ORCADO)) return { tipo: "orcado", aba };
+    if (achaCabOrcado(linhas)) return { tipo: "orcado", aba };
+  }
+  // nome de orçado (RF03T26…) sem o cabeçalho: diz o que achou no começo de cada aba
+  if (ehNomeRF(file.name)) {
+    const visto = livro.SheetNames.map((aba) => {
+      const l = linhasDaAba(livro, aba).find((x) => x && x.some((v) => v != null && String(v).trim()));
+      return `aba “${aba}”: ${l ? l.filter((v) => v != null && String(v).trim()).slice(0, 6).map((v) => (v instanceof Date ? C.dataISO(v) : String(v).slice(0, 25))).join(" | ") : "vazia"}`;
+    }).join(" · ");
+    return { tipo: "ignorado", erro: true, motivo: `parece orçado (RF), mas não achei as colunas SUP e RUBRICA nas 60 primeiras linhas de nenhuma aba. ${visto}` };
   }
   return { tipo: "ignorado", motivo: "planilha não usada pelo painel (não é desconto, perfil do cliente, orçado, contas a receber nem cadastro com a superintendência)" };
 }
@@ -393,7 +415,7 @@ async function leOrcado(file) {
   const livro = leLivro(await file.arrayBuffer()), out = [], abas = [], eco = [];
   const supDe = (t) => { const k = C.chave(t); return k === "LAGOS" ? "INTERIOR" : R.SUPS.find((x) => k === x || k.includes(x)) || (k.includes("LAGOS") ? "INTERIOR" : ""); };
   for (const aba of livro.SheetNames) {
-    const linhas = linhasDaAba(livro, aba), cab = achaCabecalho(linhas, COLS_ORCADO);
+    const linhas = linhasDaAba(livro, aba), cab = achaCabOrcado(linhas);
     if (!cab) continue;
     const { SUP: s, RUBRICA: r } = cab.idx, colMes = [];
     linhas[cab.i].forEach((v, j) => { const ref = refDaCelula(v); if (ref && j !== s && j !== r) colMes.push([j, ref]); });
@@ -536,7 +558,7 @@ async function fxLinhas(arq, colunas, aoLinha, texto) {
   if (!cab) throw new Error("não achei as colunas " + colunas.join(", "));
 }
 // as primeiras n linhas de cada aba (para reconhecer o tipo da planilha pelo cabeçalho)
-async function fxPrimeiras(file, n = 16) {
+async function fxPrimeiras(file, n = 60) {
   const { sst, abas } = await fxAbre(file), out = [];
   for (const a of abas) {
     const linhas = [];
