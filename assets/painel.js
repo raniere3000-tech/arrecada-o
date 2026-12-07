@@ -745,11 +745,17 @@
   }
 
   // Orçado de economias do mês (linha do RF com "ECONOMIA" na rubrica), da mesma planilha escolhida para o orçado; "" = soma das SUPs
-  // Linhas de economias de uma SUP no mês: com mais de uma rubrica de economias, valem só as de "pagantes", se houver
+  // Linhas de economias de uma SUP no mês. O RF tem várias rubricas de economias (Base…, Proj…, de água, de esgoto); vale,
+  // nesta ordem: a de "pagantes"; senão a do total de água ("Economias de Água Faturadas" = Base + Proj.); senão as que começam
+  // com "Economias"; senão todas
   function linhasEco(mes, sup) {
     const f = fonteAtiva(mes), L = (E.res.orcadosEco || []).filter((o) => o.fonte === f && o.mes === mes && o.sup === sup);
-    const pag = L.filter((o) => C.chave(o.rubrica || "").includes("PAGANTE"));
-    return pag.length ? pag : L;
+    const k = (o) => C.chave(o.rubrica || "").replace(/^\W+/, "");
+    for (const ok of [(o) => k(o).includes("PAGANTE"), (o) => k(o).startsWith("ECONOMIA") && k(o).includes("AGUA"), (o) => k(o).startsWith("ECONOMIA")]) {
+      const x = L.filter(ok);
+      if (x.length) return x;
+    }
+    return L;
   }
   function orcadoEcoMensal(mes, sup) {
     const L = (sup ? [sup] : R.SUPS).flatMap((x) => linhasEco(mes, x));

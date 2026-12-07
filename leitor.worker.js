@@ -210,16 +210,23 @@ const COLS_RECEBER = ["NUMLIGACAO", "SALDOTOTAL", "FAIXADESCRICAO"];   // contas
 const COLS_CAD_SUP = ["NUMLIGACAO", "SUPERINTENDENCIA"];    // cadastro: superintendência de cada matrícula
 const COLS_PERFIL = ["NUMLIGACAO", "SEQRESPONSAVEL", "CLUSTERSALDO"];
 const COLS_ORCADO = ["SUP", "RUBRICA"];
-// Cabeçalho do orçado (RF): RUBRICA e a coluna da superintendência (SUP, SUPERINTENDENCIA ou outra que comece com SUP), até a
-// 60ª linha (planilhas com título, logos e linhas em branco em cima)
+// Cabeçalho do orçado (RF): a coluna da superintendência (SUP, SUPERINTENDENCIA ou outra que comece com SUP) e a das rubricas
+// (RUBRICA; sem esse título, a 1ª coluna sem mês antes dos meses, ex.: "Sup | (em branco) | jan/26 | fev/26…"), até a 60ª
+// linha (planilhas com título, logos e linhas em branco em cima)
 function achaCabOrcado(linhas) {
   for (let i = 0; i < Math.min(linhas.length, 60); i++) {
-    const ch = (linhas[i] || []).map(C.chave), r = ch.indexOf("RUBRICA");
-    if (r < 0) continue;
+    const cel = linhas[i] || [], ch = cel.map((v) => C.chave(v == null ? "" : v));
     let sp = ch.indexOf("SUP");
     if (sp < 0) sp = ch.indexOf("SUPERINTENDENCIA");
     if (sp < 0) sp = ch.findIndex((c) => c.startsWith("SUP"));
-    if (sp >= 0) return { i, idx: { SUP: sp, RUBRICA: r }, ch };
+    if (sp < 0) continue;
+    let r = ch.indexOf("RUBRICA");
+    if (r < 0) {
+      const meses = cel.map((v, j) => (j !== sp && refDaCelula(v) ? j : -1)).filter((j) => j >= 0);
+      if (meses.length < 3) continue;
+      for (let j = 0; j < meses[0]; j++) if (j !== sp) { r = j; break; }
+    }
+    if (r >= 0) return { i, idx: { SUP: sp, RUBRICA: r }, ch };
   }
   return null;
 }
