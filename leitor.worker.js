@@ -207,6 +207,23 @@ function achaCabecalho(linhas, colunas) {
 }
 const COLS_DESCONTO = ["NUMLIGACAO", "DESCONTO", "REFERENCIA"];
 const COLS_RECEBER = ["NUMLIGACAO", "SALDOTOTAL", "FAIXADESCRICAO"];   // contas a receber (vencidas e a vencer, por faixa de atraso)
+// contas a receber no formato do Power BI (uma linha por ligação): NUM_LIGACAO, IsGrandTotalRowTotal, DistinctCountNUM_LIGACAO,
+// Contas_por_cliente, SumVALOR_MULTA, SumVALOR_JUROS, Saldo_total (sem faixa de atraso: o Saldo_total entra como saldo vencido)
+const COLS_RECEBER_BI = ["NUMLIGACAO", "SALDOTOTAL", "CONTASPORCLIENTE"];
+const ehCabReceber = (cs) => [COLS_RECEBER, COLS_RECEBER_BI].some((t) => t.every((c) => cs.includes(c)));
+// linha de CSV em campos (aspas com o separador dentro: "1,234.56")
+function camposCsv(linha, sep) {
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < linha.length; i++) {
+    const ch = linha[i];
+    if (q) { if (ch === '"') { if (linha[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { out.push(cur); cur = ""; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim());
+}
 const COLS_CAD_SUP = ["NUMLIGACAO", "SUPERINTENDENCIA"];    // cadastro: superintendência de cada matrícula
 const COLS_PERFIL = ["NUMLIGACAO", "SEQRESPONSAVEL", "CLUSTERSALDO"];
 const COLS_ORCADO = ["SUP", "RUBRICA"];
@@ -239,8 +256,9 @@ async function classifica(item) {
   if (e === "csv" || e === "txt") {
     const linhas = await primeirasLinhas(file);
     if (ehArrecadacao(linhas[0] || "")) return { tipo: C.chave(rel).includes("DIARI") ? "diaria" : "acumulada" };
+    if (linhas.some((l) => ehCabReceber(l.split(/[;,\t]/).map((x) => C.chave(x.replace(/"/g, "")))))) return { tipo: "receber", csv: true };
     const iCad = linhas.findIndex((l) => { const cs = chavesCab(l.split(/[;,\t]/));   // cadastro, e não desconto/perfil/receber com a SUP
-      return COLS_CAD_SUP.every((c) => cs.includes(c)) && ![COLS_DESCONTO, COLS_PERFIL, COLS_RECEBER].some((t) => t.every((c) => cs.includes(c))); });
+      return COLS_CAD_SUP.every((c) => cs.includes(c)) && ![COLS_DESCONTO, COLS_PERFIL, COLS_RECEBER, COLS_RECEBER_BI].some((t) => t.every((c) => cs.includes(c))); });
     if (iCad >= 0) return { tipo: "cadastro", csv: true };
     const iFat = linhas.findIndex(ehFaturamento);
     if (iFat >= 0) {
@@ -264,7 +282,7 @@ async function classifica(item) {
     for (const { aba, linhas } of out) {
       if (achaCabecalho(linhas, COLS_DESCONTO)) return { tipo: "desconto", aba };
       if (achaCabecalho(linhas, COLS_PERFIL)) return { tipo: "perfil", aba, fluxo: true };
-      if (achaCabecalho(linhas, COLS_RECEBER)) return { tipo: "receber", aba };
+      if (achaCabecalho(linhas, COLS_RECEBER) || achaCabecalho(linhas, COLS_RECEBER_BI)) return { tipo: "receber", aba };
       if (achaCabecalho(linhas, COLS_CAD_SUP)) return { tipo: "cadastro", aba, fluxo: true };
       if (achaCabOrcado(linhas)) return { tipo: "orcado", aba };
     }
@@ -278,7 +296,7 @@ async function classifica(item) {
     // (ex.: base de desconto da Leste e do Interior) e não podem ser tomadas pelo cadastro
     if (achaCabecalho(linhas, COLS_DESCONTO)) return { tipo: "desconto", aba, ...guarda };
     if (achaCabecalho(linhas, COLS_PERFIL)) return { tipo: "perfil", aba, ...guarda };
-    if (achaCabecalho(linhas, COLS_RECEBER)) return { tipo: "receber", aba };
+    if (achaCabecalho(linhas, COLS_RECEBER) || achaCabecalho(linhas, COLS_RECEBER_BI)) return { tipo: "receber", aba };
     if (achaCabecalho(linhas, COLS_CAD_SUP)) return { tipo: "cadastro", aba };
     if (achaCabOrcado(linhas)) return { tipo: "orcado", aba };
   }
@@ -324,17 +342,39 @@ function dataDoArquivo(file) {
   return new Date(file.lastModified).toISOString().slice(0, 10);
 }
 async function leReceber(arq) {
-  const linhas = linhasDaAba(leLivro(await arq.file.arrayBuffer()), arq.aba);
-  const cab = achaCabecalho(linhas, COLS_RECEBER), ix = (c) => cab.ch.indexOf(c);
-  const col = { lig: ix("NUMLIGACAO"), nome: ix("NOMCLIENTE"), contas: ix("CONTASTOTAIS"), saldo: ix("SALDOTOTAL"), faixa: ix("FAIXADESCRICAO"),
-    sitLig: ix("SITLIG"), tipo: ix("TIPOLIGACAO"), contato: ix("CONTATO"), cidade: ix("CIDADE") };
   const regs = [];
-  for (let i = cab.i + 1; i < linhas.length; i++) {
-    const l = linhas[i];
-    if (!l || l[col.lig] == null || l[col.lig] === "") continue;
+  let col = null;
+  const monta = (ch) => {
+    const ix = (c) => ch.indexOf(c);
+    return { lig: ix("NUMLIGACAO"), nome: ix("NOMCLIENTE"), contas: ix("CONTASTOTAIS") >= 0 ? ix("CONTASTOTAIS") : ix("CONTASPORCLIENTE"),
+      saldo: ix("SALDOTOTAL"), faixa: ix("FAIXADESCRICAO"), sitLig: ix("SITLIG"), tipo: ix("TIPOLIGACAO"), contato: ix("CONTATO"), cidade: ix("CIDADE"),
+      total: ch.findIndex((c) => c.startsWith("ISGRANDTOTAL")) };
+  };
+  const linha = (l) => {
+    if (!l || l[col.lig] == null || l[col.lig] === "") return;
+    if (col.total >= 0 && /^(true|verdadeiro|1)$/i.test(String(l[col.total]).trim())) return;     // linha do total geral (Power BI)
     const v = (k) => (col[k] >= 0 && l[col[k]] != null ? l[col[k]] : "");
-    regs.push({ lig: String(v("lig")), nome: v("nome"), contas: String(v("contas")), saldo: typeof v("saldo") === "number" ? String(v("saldo")).replace(".", ",") : String(v("saldo")), faixa: v("faixa"),
+    // número no padrão americano do Power BI ("1,234.56"): tira a vírgula de milhar
+    const num = (x) => (typeof x === "number" ? String(x).replace(".", ",") : /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(String(x).trim()) ? String(x).replace(/,/g, "").replace(".", ",") : String(x));
+    regs.push({ lig: String(v("lig")), nome: v("nome"), contas: num(v("contas")), saldo: num(v("saldo")), faixa: v("faixa"),
       sitLig: v("sitLig"), tipo: v("tipo"), contato: v("contato"), cidade: v("cidade") });
+  };
+  if (arq.csv) {
+    let sep = null;
+    await linhasDoArquivo(arq.file, (t) => {
+      if (!col) {
+        const s = [";", "\t", ","].find((x) => t.includes(x)) || ";", ch = camposCsv(t, s).map(C.chave);
+        if (!ehCabReceber(ch)) return;              // título antes do cabeçalho
+        sep = s; col = monta(ch); return;
+      }
+      linha(camposCsv(t, sep));
+    }, () => {});
+    if (!col) throw new Error("não achei as colunas NUM_LIGACAO e Saldo_total");
+  } else {
+    const linhas = linhasDaAba(leLivro(await arq.file.arrayBuffer()), arq.aba);
+    const cab = achaCabecalho(linhas, COLS_RECEBER) || achaCabecalho(linhas, COLS_RECEBER_BI);
+    col = monta(cab.ch);
+    for (let i = cab.i + 1; i < linhas.length; i++) linha(linhas[i]);
   }
   return { mapa: C.montaReceber(regs), linhas: regs.length };
 }
