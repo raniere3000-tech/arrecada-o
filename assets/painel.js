@@ -361,12 +361,14 @@
     $("btnAtualizar").disabled = true;
     $("progresso").hidden = false;
     progresso(0, "Preparando a leitura…");
+    // pede ao navegador para não apagar o que foi guardado dos arquivos lidos (cache) quando faltar espaço
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then((ok) => { cachePersistente = ok; }, () => {}); } catch (e) { /* sem suporte */ }
     if (worker) worker.terminate();
     worker = new Worker("leitor.worker.js?v=" + VERSAO_SITE);
     worker.onmessage = (ev) => {
       const m = ev.data;
       if (m.tipo === "progresso") progresso(m.pct, m.texto);
-      else if (m.tipo === "pronto") { fim(); carrega(m, nomePasta); }
+      else if (m.tipo === "pronto") { fim(); if (m.cacheInfo) m.cacheInfo.persistente = cachePersistente; carrega(m, nomePasta); }
       else if (m.tipo === "analise") recebeAnalise(m);
       else if (m.tipo === "clientes") recebeClientes(m);
       else if (m.tipo === "matricula") recebeMatricula(m);
@@ -438,11 +440,22 @@
       .filter(([k]) => r[k]).map(([k, t]) => `${t}: ${fmt(r[k])}`).join(", ");
     return `${fmt(a.semChave)} linhas descartadas (${motivos}). Ex.: ${r.exemplo}`;
   }
+  let cachePersistente = null;
   function listaArquivos(res) {
     const USO = { diaria: "Arrecadação diária", acumulada: "Arrecadação acumulada", desconto: "Desconto comercial", perfil: "Perfil do cliente", orcado: "Orçado (linha da arrecadação)", faturamento: "Faturamento (Fatura de ciclo)", receber: "Contas a receber", cadastro: "Cadastro (superintendência)", ajustes: "Ajustes do painel (orçado digitado e curva)", ignorado: "Não usado" };
     const linhas = res.arquivos.map((a) => `<tr>${td(esc(a.rel), "rot")}${td((USO[a.tipo] || a.tipo) + (a.recTipo ? (a.recTipo === "nfc" ? " (apenas NFC)" : " (total)") : "") + (a.perfilTipo ? (a.perfilTipo === "atualizado" ? " — atualizado" : " — congelado (set/2026)") : ""), "rot")}${td(a.registros != null ? fmt(a.registros) : "")}`
       + `${td(esc((a.meses || []).map(C.rotuloMes).join(", ")), "rot")}${td(esc(a.motivo || [a.puladas ? `${fmt(a.puladas)} linhas de mês que está no arquivo diário não foram usadas` : "", rejeicao(a), a.doCache ? "já lido antes (guardado neste navegador)" : ""].filter(Boolean).join("; ")), "rot")}</tr>`).join("");
     const d = res.dados, avisos = [];
+    const ci = res.cacheInfo;
+    if (ci) {
+      const mb = (b) => fmt(b / 1048576) + " MB";
+      if (ci.sem) avisos.push("Este navegador não deixou guardar os arquivos lidos (IndexedDB indisponível, ex.: janela anônima): a pasta é lida inteira a cada abertura.");
+      else avisos.push(`Arquivos já lidos guardados neste navegador: ${fmt(ci.doCache)} aproveitado(s) do que já tinha sido lido, ${fmt(ci.gravados)} guardado(s) agora`
+        + (ci.invalidos ? `, ${fmt(ci.invalidos)} relido(s) porque o cadastro mudou para matrículas deles` : "")
+        + (ci.falhas ? ` · <b>${fmt(ci.falhas)} não puderam ser guardados</b> (${esc(ci.erro)}${/quota/i.test(ci.erro) ? ": o espaço do navegador para o site acabou; libere espaço no disco ou limpe dados de outros sites" : ""})` : "")
+        + (ci.cota ? ` · espaço usado ${mb(ci.uso || 0)} de ${mb(ci.cota)}` : "")
+        + (ci.persistente === false ? " · o navegador pode apagar o que foi guardado quando faltar espaço" : "") + ".");
+    }
     if (!res.temDesconto) avisos.push("Planilha de desconto comercial não encontrada: a arrecadação aparece sem o desconto.");
     if (!res.temPerfil) avisos.push("Planilha de perfil do cliente (Cluster) não encontrada: todos aparecem como “Sem perfil”.");
     if (res.cadastroInfo) avisos.push(`Superintendência da Leste pelo cadastro (SUP FINAL; Interior pela cidade): ${fmt(res.cadastroInfo.matriculas)} matrículas (${Object.entries(res.cadastroInfo.porSup)

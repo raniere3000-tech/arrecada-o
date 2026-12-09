@@ -258,7 +258,7 @@ async function classifica(item) {
   }
   if (!["xlsx", "xlsm", "xls", "xlsb"].includes(e)) return { tipo: "ignorado", motivo: "formato não usado" };
   // planilhas grandes conhecidas pelo nome (desconto, cluster): lidas inteiras uma vez só; as outras, só o começo
-  const n = C.chave(file.name), inteira = ["DESCONTO", "CLUSTER", "PERFIL"].some((x) => n.includes(x));
+  const n = C.chave(file.name), inteira = ["DESCONTO"].some((x) => n.includes(x));   // perfil: lido depois (ou do cache)
   if (file.size > XLSX_GRANDE && e === "xlsx") {          // grande (ex.: cadastro, cluster da Leste): reconhece pelo começo, em fluxo
     const { out } = await fxPrimeiras(file);
     for (const { aba, linhas } of out) {
@@ -634,7 +634,7 @@ async function leFaturamento(file, aoLer) {
 }
 
 // ---------- cache: o que cada CSV exportou fica no navegador (IndexedDB); arquivo igual não é lido de novo ----------
-const CACHE_VERSAO = 13;                                // 13: SUP da Leste pelo cadastro (SUP FINAL); 12: SUP só pela cidade da arrecadação (Magé fora); 11: contas pagas por ligação (base do BI por matrícula); 10: perfil atualizado
+const CACHE_VERSAO = 14;                                // 14: o cadastro não entra na chave (as consultas a ele vão junto e são conferidas); 13: SUP da Leste pelo cadastro (SUP FINAL); 12: SUP só pela cidade da arrecadação (Magé fora); 11: contas pagas por ligação (base do BI por matrícula); 10: perfil atualizado
 const CACHE_FATURAMENTO = 4;                           // cache do faturamento é separado: muda sem reler a arrecadação
 const banco = () => new Promise((ok, erro) => {
   const r = indexedDB.open("arrecadacao_cache", 1);
@@ -644,8 +644,19 @@ const banco = () => new Promise((ok, erro) => {
 });
 const pedido = (r) => new Promise((ok, erro) => { r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
 async function cacheLe(db, id) { try { return await pedido(db.transaction("arquivos").objectStore("arquivos").get(id)); } catch (e) { return null; } }
+// o que aconteceu com o cache nesta leitura (aparece em "Arquivos lidos e avisos")
+let cacheStats = null;
 async function cacheGrava(db, id, valor) {
-  try { await pedido(db.transaction("arquivos", "readwrite").objectStore("arquivos").put(valor, id)); } catch (e) { /* cota cheia: segue sem cache */ }
+  try {
+    await new Promise((ok, erro) => {
+      const t = db.transaction("arquivos", "readwrite");
+      t.objectStore("arquivos").put(valor, id);
+      t.oncomplete = ok; t.onerror = () => erro(t.error); t.onabort = () => erro(t.error || new Error("gravação cancelada"));
+    });
+    if (cacheStats) cacheStats.gravados++;
+  } catch (e) {                                        // cota cheia ou navegador sem permissão: segue sem cache
+    if (cacheStats) { cacheStats.falhas++; cacheStats.erro = ((e && (e.name || e.message)) || String(e)); }
+  }
 }
 async function cacheLimpa(db, usados) {                // apaga o que não é desta pasta (arquivos trocados ou removidos)
   try {
@@ -674,6 +685,20 @@ async function processa(itens) {
   }
 
   const perfis = new Map(), perfisAtu = new Map(), descontos = new Map(), orcados = [], orcadosEco = [], cadastro = new Map(), economias = new Map();
+  let db = null;
+  try { db = await banco(); } catch (e) { /* navegador sem IndexedDB: lê tudo */ }
+  cacheStats = { sem: !db, doCache: 0, gravados: 0, falhas: 0, erro: "", invalidos: 0 };
+  const usados = new Set();
+  // cadastro e perfil (planilhas grandes): o que foi lido de cada arquivo fica guardado (chave = arquivo, tamanho e data)
+  const comCache = async (a, prefixo, le) => {
+    const id = `${prefixo}|v${CACHE_VERSAO}|${a.rel}|${a.tamanho}|${a.file.lastModified}`;
+    usados.add(id);
+    const ja = db ? await cacheLe(db, id) : null;
+    if (ja) { a.doCache = true; cacheStats.doCache++; return ja; }
+    const r = await le();
+    if (db) await cacheGrava(db, id, r);
+    return r;
+  };
   // perfil do cliente: o congelado (set/2026, o arquivo de sempre, lido também pelo BI) e o atualizado (planilha de perfil com
   // ATUALIZADO no nome, na pasta principal). Mais de um atualizado: vale o mais recente (data no nome ou de modificação).
   const ehAtu = (a) => a.tipo === "perfil" && C.chave(a.file.name).includes("ATUALIZADO");
@@ -684,14 +709,21 @@ async function processa(itens) {
     try {
       if (a.tipo === "cadastro") {
         avisa("progresso", { pct: 13, texto: `Lendo cadastro (superintendência): ${a.rel}` });
-        const r = await leCadastro(a, cadastro, economias);
-        a.registros = r.n; a.comEco = r.comEco;
+        const r = await comCache(a, "cad", async () => { const m = new Map(), e = new Map(), x = await leCadastro(a, m, e); return { ...x, mapa: m, eco: e }; });
+        let novos = 0;                                 // vários cadastros: vale o 1º que tiver a matrícula
+        for (const [k, v] of r.mapa) if (!cadastro.has(k)) { cadastro.set(k, v); novos++; } else if (cadastro.get(k) !== v) r.divergentes++;
+        for (const [k, v] of r.eco) if (!economias.has(k)) economias.set(k, v);
+        a.registros = novos; a.comEco = r.comEco;
         if (r.divergentes) a.motivo = `${r.divergentes} matrícula(s) repetida(s) com outra superintendência: vale a 1ª`;
       }
       if (a.tipo === "perfil") {
         const atu = ehAtu(a);
         avisa("progresso", { pct: 12, texto: `Lendo perfil ${atu ? "atualizado" : "congelado"}: ${a.rel}` });
-        a.registros = await lePerfil(a, atu ? perfisAtu : perfis); a.livro = null; a.perfilTipo = atu ? "atualizado" : "congelado";
+        const pm = await comCache(a, "perfil", async () => { const m = new Map(); await lePerfil(a, m); return m; });
+        const destino = atu ? perfisAtu : perfis;
+        let n = 0;
+        for (const [k, v] of pm) if (!destino.has(k)) { destino.set(k, v); n++; }
+        a.registros = n; a.livro = null; a.perfilTipo = atu ? "atualizado" : "congelado";
         if (atu) perfilInfo.atualizado = { arquivo: a.rel, registros: a.registros, data: dataDoArquivo(a.file) }; else perfilInfo.congelado.push(a.rel);
       }
       if (a.tipo === "desconto") { avisa("progresso", { pct: 14, texto: `Lendo descontos: ${a.rel}` }); a.registros = await leDesconto(a, descontos); a.livro = null; }
@@ -731,11 +763,10 @@ async function processa(itens) {
 
   const agregador = new C.Agregador();
   const diarias = arquivos.filter((a) => a.tipo === "diaria"), acumuladas = arquivos.filter((a) => a.tipo === "acumulada");
-  // o perfil entra na leitura de cada linha: trocar a planilha de perfil invalida o cache
-  const assinaturaPerfil = arquivos.filter((a) => a.tipo === "perfil" || a.tipo === "cadastro").map((a) => `${a.tipo}|${a.rel}|${a.tamanho}|${a.file.lastModified}`).join(";");
-  let db = null;
-  try { db = await banco(); } catch (e) { /* navegador sem IndexedDB: lê tudo */ }
-  const usados = new Set(), exportados = new Map();
+  // o perfil entra na leitura de cada linha: trocar a planilha de perfil invalida o cache. O cadastro não entra na chave: cada
+  // arquivo guarda o que o cadastro dizia das ligações que consultou, e o cache vale enquanto o cadastro atual disser o mesmo
+  const assinaturaPerfil = arquivos.filter((a) => a.tipo === "perfil").map((a) => `${a.tipo}|${a.rel}|${a.tamanho}|${a.file.lastModified}`).join(";");
+  const exportados = new Map();
   const faturas = arquivos.filter((a) => a.tipo === "faturamento");
   const totalBytes = [...diarias, ...acumuladas, ...faturas].reduce((s, a) => s + a.tamanho, 0) || 1;
   let base = 0;
@@ -743,7 +774,8 @@ async function processa(itens) {
     const id = `v${CACHE_VERSAO}|${R.FERIADOS_EXTRAS.join(",")}|${a.rel}|${a.tamanho}|${a.file.lastModified}|${assinaturaPerfil}`;
     usados.add(id);
     let exp = db ? await cacheLe(db, id) : null;
-    if (exp) { a.doCache = true; avisa("progresso", { pct: 15 + Math.round((base / totalBytes) * 83), texto: `Já lido antes: ${a.rel}` }); }
+    if (exp && !C.cadastroConfere(exp, cadastro)) { exp = null; cacheStats.invalidos++; }     // o cadastro mudou para ligações deste arquivo
+    if (exp) { a.doCache = true; cacheStats.doCache++; avisa("progresso", { pct: 15 + Math.round((base / totalBytes) * 83), texto: `Já lido antes: ${a.rel}` }); }
     else {
       try {
         exp = await leCsv(a.file, (lidos) => avisa("progresso", {
@@ -765,7 +797,7 @@ async function processa(itens) {
     const id = `fat|v${CACHE_FATURAMENTO}|${a.rel}|${a.tamanho}|${a.file.lastModified}`;
     usados.add(id);
     let exp = db ? await cacheLe(db, id) : null;
-    if (exp) { a.doCache = true; avisa("progresso", { pct: 15 + Math.round((base / totalBytes) * 83), texto: `Já lido antes: ${a.rel}` }); }
+    if (exp) { a.doCache = true; cacheStats.doCache++; avisa("progresso", { pct: 15 + Math.round((base / totalBytes) * 83), texto: `Já lido antes: ${a.rel}` }); }
     else {
       try {
         exp = await leFaturamento(a.file, (lidos) => avisa("progresso", {
@@ -825,7 +857,9 @@ async function processa(itens) {
     avisa("progresso", { pct: 99, texto: "Cruzando faturamento e arrecadação…" });
     cruzamento = C.cruzaFaturamento(exportsFat, dados.analise.pagamentos, dados.meses);
   }
+  try { const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; if (est) Object.assign(cacheStats, { uso: est.usage, cota: est.quota }); } catch (e) { /* sem estimativa */ }
   return {
+    cacheInfo: cacheStats,
     dados, orcados, orcadosEco, cruzamento, receberInfo, receberMapas,
     temPerfil: perfis.size > 0, temDesconto: descontos.size > 0, perfilInfo,
     cadastroInfo: cadastro.size ? { matriculas: cadastro.size, porSup: [...cadastro.values()].reduce((o, x) => ((o[x] = (o[x] || 0) + 1), o), {}) } : null,

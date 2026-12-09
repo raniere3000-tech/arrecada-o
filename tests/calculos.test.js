@@ -655,6 +655,20 @@ test("superintendência: Interior pela cidade; cidades da Leste pelo cadastro (S
   perto(tot(semCad, "INTERIOR"), 100); perto(tot(semCad, "LESTE"), 11); perto(tot(semCad, R.SEM_SUP), 7);   // sem cadastro: pela cidade
 });
 
+test("cache de arquivo: vale enquanto o cadastro disser o mesmo das ligações consultadas", () => {
+  const cad = new Map([[C.ligacao("2"), "LESTE"]]);
+  const l = new C.LeituraArquivo(null, cad);
+  l.adiciona(linha(1, "01/10/2026", "10,00"));                                   // Interior: não consulta o cadastro
+  l.adiciona(linha(2, "01/10/2026", "5,00", { zona: "9-ITABORAI" }));
+  l.adiciona(linha(3, "01/10/2026", "5,00", { zona: "9-ITABORAI" }));            // fora do cadastro
+  const exp = l.exporta();
+  assert.equal(C.cadastroConfere(exp, new Map([[C.ligacao("2"), "LESTE"], [C.ligacao("9"), "X"]])), true);   // outras ligações mudaram: vale
+  assert.equal(C.cadastroConfere(exp, new Map([[C.ligacao("2"), "LESTE"], [C.ligacao("3"), "LESTE"]])), false);   // a 3 entrou no cadastro
+  assert.equal(C.cadastroConfere(exp, new Map([[C.ligacao("2"), "CAPITAL"]])), false);
+  assert.equal(C.cadastroConfere(exp, new Map()), false);                        // sem cadastro agora
+  assert.equal(C.cadastroConfere(new C.LeituraArquivo().exporta(), new Map()), true);
+});
+
 test("projeção pelos dias úteis restantes: ritmo dos dias que faltam, com peso maior nos meses com os mesmos dias úteis", () => {
   // out/2026 tem 21 dias úteis; set/2026 (22) e ago/2026 (21): em cada mês, R$ 10 por dia útil até o 5º e R$ 20 depois
   const l = new C.LeituraArquivo(null);

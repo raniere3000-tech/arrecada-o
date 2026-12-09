@@ -181,6 +181,9 @@
       this.ultimaAtualizacao = "";
       this.nomes = new Map();                          // ligação → nome do cliente (só de quem tem pagamento ≥ R$ 200: aba Análise)
       this.supDaZona = new Map();
+      // ligação → o que o cadastro dizia dela (só as consultadas, das cidades em que a SUP vem do cadastro): guardado junto no
+      // cache, que continua valendo enquanto o cadastro disser o mesmo dessas ligações (mesmo trocando o arquivo de cadastro)
+      this.consultas = new Map();
     }
     // r: { lig, contrato, vencimento, credito, valor, util, zona, tipo, atualizacao, cliente } — texto como vem do arquivo
     adiciona(r) {
@@ -203,7 +206,8 @@
       if (sup === undefined) { sup = zonaInfo(zona)[1]; this.supDaZona.set(zona, sup); }
       let supCad = "";
       if (this.cadastro && R.supPeloCadastro(sup)) {
-        const s = this.cadastro.get(ligacao(r.lig));
+        const l = ligacao(r.lig), s = this.cadastro.get(l);
+        if (!this.consultas.has(l)) this.consultas.set(l, s || "");
         supCad = !s ? R.SEM_SUP : R.SUPS_PELA_CIDADE.includes(s) ? "" : s;
       }
       const ck = zona + SEP + String(r.util || "").trim() + SEP + perfil + SEP + supCad + SEP + perfilAtu;
@@ -249,13 +253,25 @@
         for (const [k, v] of M.P) { const [l, vc, t] = k.split("|"); P.lig[i] = +l; P.venc[i] = +vc; P.tipo[i] = +t; P.v[i] = v; i++; }
         meses[mes] = { V, L, P, ultimoCredito: M.ultimoCredito, linhas: M.linhas };
       }
+      const vals = [...new Set(this.consultas.values())];
       return { combos: this.cks.slice(), meses, descartadas: this.descartadas, ultimaAtualizacao: this.ultimaAtualizacao,
+        // consultas ao cadastro (null = lido sem cadastro): ligações num texto só, e o índice do valor de cada uma
+        cad: this.cadastro ? { ligs: [...this.consultas.keys()].join(SEP), i: Uint16Array.from(this.consultas.values(), (v) => vals.indexOf(v)), vals } : null,
         // nomes em forma compacta: as ligações numa lista de números e os nomes num texto só
         nomes: { lig: Float64Array.from(this.nomes.keys()), txt: [...this.nomes.values()].join(SEP) } };
     }
   }
 
   // Junta o que os arquivos exportaram e monta as tabelas compactas que a página usa (colunas tipadas).
+  // O cache de um arquivo de arrecadação ainda vale com este cadastro? (as ligações consultadas dizem o mesmo)
+  function cadastroConfere(exp, cadastro) {
+    const tem = !!(cadastro && cadastro.size);
+    if (!exp.cad) return !tem;
+    if (!tem) return false;
+    const ligs = exp.cad.ligs ? exp.cad.ligs.split(SEP) : [];
+    for (let i = 0; i < ligs.length; i++) if ((cadastro.get(ligs[i]) || "") !== exp.cad.vals[exp.cad.i[i]]) return false;
+    return true;
+  }
   class Agregador {
     constructor(opcoes = {}) {
       this.perfis = opcoes.perfis || null;
@@ -1402,7 +1418,7 @@
     zonaInfo, supPrincipal, subInfo, chaveLig, mascaraAte, diasDaMascara, estendeSel, vencIdx, mesDoVenc, LeituraArquivo, Agregador, buffers, marcaCombos, serieDoMes, porGrupo, totalDoMes,
     descontoPorMes, escada, rankings,
     participacoes, mesesDaCurva, curvaMedia, distribuiCurva,
-    clientesOportunidades, historicoMatricula, diasEntre, pagaramNaoPagaram, pagaramNaoPagaramMeses, valoresPorMes, negociacao, economiasPorDia, faixaNum, montaReceber, analisaReceber, situacaoPadrao, colunasReceber,
+    clientesOportunidades, historicoMatricula, diasEntre, pagaramNaoPagaram, pagaramNaoPagaramMeses, valoresPorMes, negociacao, economiasPorDia, cadastroConfere, faixaNum, montaReceber, analisaReceber, situacaoPadrao, colunasReceber,
     ocrNumero, ocrReais, lePrintPrevia, lePrintBI,
     MASCARA_MES, comparaGrupos, tabelaBI, porMatricula, mesesMesmosUteis, fracaoAteDias, fracaoDiasRestantes, pareto,
   };
