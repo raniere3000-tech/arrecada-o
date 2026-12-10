@@ -1546,7 +1546,7 @@
     $("ngGerar").disabled = true; $("ngStatus").textContent = "Cruzando os meses…"; $("ngResultado").innerHTML = "";
     const soDias = $("ngDias").checked, rotNao = nao.map(C.rotuloMes).join(" + ");
     worker.postMessage({ tipo: "negociacao", id: ++idNg, misPagou: pagou.map(idxMes), misNao: nao.map(idxMes), rotulos: pagou.map(C.rotuloMes), rotRef: rotNao, incluiPagantes: $("ngPagantes").checked, marcas: ngMarcas(),
-      nomesSup: NOME_SUP, comFat: $("ngFat").checked, comRec: $("ngRec").checked, recTipo: E.recTipo, sel: soDias ? selCalc() : null, modo });
+      nomesSup: NOME_SUP, comFat: $("ngFat").checked, comRec: $("ngRec").checked, recTipo: E.recTipo, sel: soDias ? selCalc() : null, modo, soComSaldo: $("ngSaldo").checked });
     ultimaNg = { pagou, nao, modo, todos: $("ngPagantes").checked, dias: soDias ? rotuloDias() : "" };
     pedeNgSerie(pagou, nao, modo, soDias);
   });
@@ -1562,20 +1562,28 @@
     const regraP = `pagaram ${modo === "algum" ? "em pelo menos um de" : "em todos de"} ${P.join(", ")}`;
     $("ngStatus").textContent = (todos ? `${fmt(m.n)} matrículas ${regraP}: ${fmt(m.nNao)} não pagaram em ${R_}${ate} e ${fmt(m.n - m.nNao)} pagaram`
       : `${fmt(m.n)} matrículas ${regraP} e não pagaram em ${R_}${ate}`) + ` · ${filtroTexto()} · ${ngSubTexto()}.`
+      + (m.saldoInfo.aplicado ? ` Só com saldo de contas a receber maior que 0: ${fmt(m.saldoInfo.tirados)} matrícula(s) sem saldo ficaram de fora.`
+        : $("ngSaldo").checked && !m.saldoInfo.base ? " Sem base de contas a receber na pasta: o filtro de saldo maior que 0 não foi aplicado." : "")
       + `${textoCadastro(m.cadastro)}${textoReceber(m.comReceber)}`;
-    const cab = (t) => `<thead><tr><th>${t}</th><th>Matrículas</th>${todos ? `<th>Não pagaram em ${R_}</th>` : ""}${P.map((p) => `<th>Pago em ${p} (R$)</th>`).join("")}</tr></thead>`;
+    // indicativo do(s) mês(es) de não pagamento em todas as tabelas: quantas pagaram, quantas não pagaram e quanto pagaram neles
+    const comSaldo = m.saldoInfo.base;
+    const cab = (t) => `<thead><tr><th>${t}</th><th>Matrículas</th><th>Pagaram em ${R_}</th><th>Não pagaram em ${R_}</th><th>Pago em ${R_} (R$)</th>`
+      + `${P.map((p) => `<th>Pago em ${p} (R$)</th>`).join("")}${comSaldo ? "<th>Saldo de contas (R$)</th>" : ""}</tr></thead>`;
     const totVal = tot.reduce((a, v) => a + v, 0);
     // cada quadro do resultado é um acordeão (começa fechado; o título mostra o total)
     const acordeao = (titulo, resumo, corpo) => `<details class="card curva ng-acordeao"><summary><h2>${titulo} <small>${resumo}</small></h2></summary>${corpo}</details>`;
+    const sumL = (l, k) => l.reduce((a, o) => a + o[k], 0);
+    const linhaT = (o, rot, cls) => `<tr${cls ? ` class="${cls}"` : ""}>${td(rot, "rot")}${td(fmt(o.n))}${td(fmt(o.n - o.nNao))}${td(fmt(o.nNao))}${td(fmt(o.valRef))}`
+      + `${o.vals.map((v) => td(fmt(v))).join("")}${comSaldo ? td(fmt(o.saldo)) : ""}</tr>`;
     const tab = (titulo, l) => acordeao(titulo, `${fmt(l.length)} linha(s) · ${fmt(m.n)} matrículas · ${rs(totVal)}`, `<div class="wrap"><table class="compacta base-tabela">${cab(titulo)}<tbody>`
-      + l.map((o) => `<tr>${td(esc(o.rot), "rot")}${td(fmt(o.n))}${todos ? td(fmt(o.nNao)) : ""}${o.vals.map((v) => td(fmt(v))).join("")}</tr>`).join("")
-      + `<tr class="total">${td("Total", "rot")}${td(fmt(m.n))}${todos ? td(fmt(m.nNao)) : ""}${tot.map((v) => td(fmt(v))).join("")}</tr></tbody></table></div>`);
+      + l.map((o) => linhaT(o, esc(o.rot))).join("")
+      + linhaT({ n: m.n, nNao: m.nNao, valRef: sumL(l, "valRef"), saldo: sumL(l, "saldo"), vals: tot }, "Total", "total") + `</tbody></table></div>`);
     $("ngResultado").innerHTML = !m.n ? '<div class="card"><p class="nota">Nenhuma matrícula nessa situação para os filtros escolhidos.</p></div>'
       : `<div class="card"><div class="base-acoes" style="margin-top:0"><button type="button" class="btn" id="ngBaixar">Baixar lista completa (CSV, ${fmt(m.n)} matrículas)</button></div></div>`
         + tab("Cidade", m.porCidade) + tab("Subcategoria", m.porSub)
         + acordeao("Maiores matrículas", `as ${fmt(m.top.length)} de maior valor pago nos meses marcados`, `<div class="wrap lista-rolavel"><table class="compacta base-tabela"><thead><tr>`
-        + `<th>Matrícula</th><th>Nome</th><th>Cidade</th><th>Subcategoria</th>${P.map((p) => `<th>Pago em ${p} (R$)</th>`).join("")}<th>Indicativo ${R_}</th></tr></thead><tbody>`
-        + m.top.map((x) => `<tr>${td(esc(x.lig), "rot")}${td(esc(x.nome), "rot")}${td(esc(x.cidade), "rot")}${td(esc(x.grupo), "rot")}${x.vals.map((v) => td(fmt(v, 2))).join("")}${td(x.pagouRef ? `Pagou (${fmt(x.valRef, 2)})` : "<b>Não pagou</b>", x.pagouRef ? "rot" : "rot neg")}</tr>`).join("")
+        + `<th>Matrícula</th><th>Nome</th><th>Cidade</th><th>Subcategoria</th>${P.map((p) => `<th>Pago em ${p} (R$)</th>`).join("")}<th>Indicativo ${R_}</th>${comSaldo ? "<th>Saldo de contas (R$)</th>" : ""}</tr></thead><tbody>`
+        + m.top.map((x) => `<tr>${td(esc(x.lig), "rot")}${td(esc(x.nome), "rot")}${td(esc(x.cidade), "rot")}${td(esc(x.grupo), "rot")}${x.vals.map((v) => td(fmt(v, 2))).join("")}${td(x.pagouRef ? `Pagou (${fmt(x.valRef, 2)})` : "<b>Não pagou</b>", x.pagouRef ? "rot" : "rot neg")}${comSaldo ? td(fmt(x.saldo, 2)) : ""}</tr>`).join("")
         + "</tbody></table></div>");
     if ($("ngBaixar")) $("ngBaixar").onclick = () => baixa(m.blob, nomeArq);
   }

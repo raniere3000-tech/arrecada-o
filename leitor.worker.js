@@ -1206,25 +1206,36 @@ function respondeNgSerie({ refs, marcas, sel, modo }) {
 }
 // Negociação (área Análises): pagaram nos meses misPagou (todos ou algum) e não pagaram em nenhum dos meses misNao. Devolve o resumo por
 // cidade e subcategoria, as 100 maiores matrículas (para a tela) e o CSV completo, montado aqui em blocos.
-async function respondeNegociacao({ misPagou, misNao, rotulos, rotRef, incluiPagantes, marcas, nomesSup, comFat, comRec, recTipo, sel, modo }) {
-  const lista = C.negociacao(analise, misPagou, misNao, marcas, incluiPagantes, sel == null ? null : sel, modo), n = misPagou.length, ex = await colunasExtras(comFat, comRec, recTipo, lista.map((x) => x.lig));
+async function respondeNegociacao({ misPagou, misNao, rotulos, rotRef, incluiPagantes, marcas, nomesSup, comFat, comRec, recTipo, sel, modo, soComSaldo }) {
+  let lista = C.negociacao(analise, misPagou, misNao, marcas, incluiPagantes, sel == null ? null : sel, modo);
+  const n = misPagou.length;
+  // saldo de contas a receber de cada matrícula (vencido + a vencer) na base escolhida; "só com saldo": tira quem tem 0 ou não está nela
+  const base = recBase(recTipo) || recBase("total") || recBase("nfc"), saldoDe = (l) => { const r = base && base.get(l); return r ? r.vencido + r.aVencer : 0; };
+  const antes = lista.length;
+  if (soComSaldo && base) lista = lista.filter((x) => saldoDe(x.lig) > 0);
+  const saldoInfo = { base: !!base, aplicado: !!(soComSaldo && base), tirados: antes - lista.length };
+  const ex = await colunasExtras(comFat, comRec, recTipo, lista.map((x) => x.lig));
   const txt = (t) => String(t == null ? "" : t).replace(/[;\r\n]/g, " ");
   const porCidade = new Map(), porSub = new Map(), top = [], blobs = [], partes = [];
-  const soma = (mapa, k, x) => { let o = mapa.get(k); if (!o) { o = { rot: k, n: 0, nNao: 0, vals: new Array(n).fill(0) }; mapa.set(k, o); } o.n++; if (!x.pagouRef) o.nNao++; x.vals.forEach((v, j) => { o.vals[j] += v; }); };
+  const soma = (mapa, k, x) => {
+    let o = mapa.get(k);
+    if (!o) { o = { rot: k, n: 0, nNao: 0, valRef: 0, saldo: 0, vals: new Array(n).fill(0) }; mapa.set(k, o); }
+    o.n++; if (!x.pagouRef) o.nNao++; o.valRef += x.valRef || 0; o.saldo += saldoDe(x.lig); x.vals.forEach((v, j) => { o.vals[j] += v; });
+  };
   let tam = 0;
   for (const x of lista) {
     const c = combosArr[x.c] || {}, e = ex.de(x.lig);
     soma(porCidade, c.cidade || "—", x); soma(porSub, c.grupo || "—", x);
-    if (top.length < 100) top.push({ lig: ligTxt(x.lig), nome: ex.nome(x.lig), sup: c.sup || "", cidade: c.cidade || "", grupo: c.grupo || "", vals: x.vals, pagouRef: x.pagouRef, valRef: x.valRef });
+    if (top.length < 100) top.push({ lig: ligTxt(x.lig), nome: ex.nome(x.lig), sup: c.sup || "", cidade: c.cidade || "", grupo: c.grupo || "", vals: x.vals, pagouRef: x.pagouRef, valRef: x.valRef, saldo: base ? saldoDe(x.lig) : null });
     const linha = [ligTxt(x.lig), txt(ex.nome(x.lig)), nomesSup[c.sup] || c.sup || "", c.cidade || "", c.grupo || "", ...e.fat.map(txt),
-      ...x.vals.map(nBR), nBR(x.total), x.mesesPagos, x.pagouRef ? "Pagou" : "Não pagou", x.pagouRef ? nBR(x.valRef) : "", ...e.rec.map(txt), ...e.cad].join(";");
+      ...x.vals.map(nBR), nBR(x.total), x.mesesPagos, x.pagouRef ? "Pagou" : "Não pagou", x.pagouRef ? nBR(x.valRef) : "", base ? nBR(saldoDe(x.lig)) : "", ...e.rec.map(txt), ...e.cad].join(";");
     partes.push(linha); tam += linha.length + 2;
     if (tam > 4e6) { blobs.push(new Blob([partes.join("\r\n") + "\r\n"])); partes.length = 0; tam = 0; }
   }
   if (partes.length) blobs.push(new Blob([partes.join("\r\n") + "\r\n"]));
-  const cab = ["Matrícula", "Nome", "Superintendência", "Cidade", "Subcategoria", ...ex.cabFat, ...rotulos.map((m) => `Arrecadado ${m}`), "Total pago nos meses", "Meses com pagamento", `Indicativo ${rotRef}`, `Arrecadado ${rotRef}`, ...ex.cabRec, ...ex.cabCad].join(";");
+  const cab = ["Matrícula", "Nome", "Superintendência", "Cidade", "Subcategoria", ...ex.cabFat, ...rotulos.map((m) => `Arrecadado ${m}`), "Total pago nos meses", "Meses com pagamento", `Indicativo ${rotRef}`, `Arrecadado ${rotRef}`, "Saldo de contas a receber", ...ex.cabRec, ...ex.cabCad].join(";");
   const ordena = (m) => [...m.values()].sort((a, b) => b.vals.reduce((s, v) => s + v, 0) - a.vals.reduce((s, v) => s + v, 0));
-  return { n: lista.length, nNao: lista.filter((x) => !x.pagouRef).length, porCidade: ordena(porCidade), porSub: ordena(porSub), top, ...ex.info(),
+  return { n: lista.length, nNao: lista.filter((x) => !x.pagouRef).length, porCidade: ordena(porCidade), porSub: ordena(porSub), top, saldoInfo, ...ex.info(),
     blob: new Blob(["\ufeff" + cab + "\r\n", ...blobs], { type: "text/csv;charset=utf-8" }) };
 }
 // Colunas extras das bases de oportunidades e comparativo, para cada matrícula:

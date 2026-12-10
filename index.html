@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23102840'/%3E%3Cpath d='M8 22l5-6 4 3 7-9' fill='none' stroke='%239FD3FF' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/painel.css?v=v131-20261209">
+<link rel="stylesheet" href="assets/painel.css?v=v132-20261210">
 </head>
 <body>
 
@@ -334,6 +334,7 @@
           <button type="button" class="btn sec mini" id="ngSubTodas">Todas</button> <button type="button" class="btn sec mini" id="ngSubNenhuma">Nenhuma</button></p>
         <div class="base-meses ng-subs" id="ngSubs"></div>
         <label class="base-opcao"><input type="checkbox" id="ngDias"> <b>Só os dias úteis marcados no seletor</b> (em todos os meses: pagou nesses dias dos meses de pagamento e não pagou nesses dias dos meses de não pagamento, como o card “Deixaram de pagar” de Clientes e oportunidades)</label><br>
+        <label class="base-opcao"><input type="checkbox" id="ngSaldo" checked> <b>Só clientes com saldo de contas a receber maior que 0</b> (cruza com a base de contas a receber escolhida abaixo)</label><br>
         <label class="base-opcao"><input type="checkbox" id="ngPagantes"> Incluir também quem pagou nos meses de não pagamento (a coluna <b>Indicativo</b> mostra quem pagou e quem não pagou)</label><br>
         <label class="base-opcao"><input type="checkbox" id="ngFat" class="opcao-fat" checked> <span class="rot-fat">Incluir dados do faturamento</span></label>
         <label class="base-opcao"><input type="checkbox" id="ngRec" class="opcao-rec" checked> <span class="rot-rec">Incluir dados das contas a receber</span></label>
@@ -650,9 +651,9 @@
 
 <script src="lib/html2canvas.min.js" defer></script>
 <script src="lib/jspdf.umd.min.js" defer></script>
-<script src="assets/regras.js?v=v131-20261209"></script>
-<script src="assets/calculos.js?v=v131-20261209"></script>
-<script>const VERSAO_SITE = "v131-20261209"; // muda a cada alteração: o selo do cabeçalho é derivado daqui</script>
-<script src="assets/painel.js?v=v131-20261209"></script>
+<script src="assets/regras.js?v=v132-20261210"></script>
+<script src="assets/calculos.js?v=v132-20261210"></script>
+<script>const VERSAO_SITE = "v132-20261210"; // muda a cada alteração: o selo do cabeçalho é derivado daqui</script>
+<script src="assets/painel.js?v=v132-20261210"></script>
 </body>
 </html>
