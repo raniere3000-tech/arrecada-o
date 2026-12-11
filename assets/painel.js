@@ -3638,8 +3638,65 @@
       return cv;
     } finally { slide.remove(); }
   }
+  // Slide "Arrecadação" (Leste e Interior) em PowerPoint, com TABELAS EDITÁVEIS (não imagem): para cada
+  // SUP, os cartões Orçado mensal e Realizado e o quadro Orçado × Realizado do Resumo, com os dias, o mês e a subcategoria do filtro
+  async function geraSlideSupsPptx() {
+    await carregaPptx();
+    const antes = { sups: E.sups, cidades: E.cidades, aba: E.aba }, cal = C.calendario(E.mes);
+    const N = C.diasDaMascara(E.sel).filter((k) => k > 0 && k <= cal.uteis).reduce((a, k) => Math.max(a, k), 0);
+    const detalhe = `dias úteis ${rotuloSel((E.sel & C.mascaraAte(cal.uteis, true)) >>> 0)}${N && cal.dataDoDia[N] ? " · até " + dataBR(cal.dataDoDia[N]) : ""} · ${C.rotuloMes(E.mes)}`
+      + (E.grupos.length ? ` · ${E.grupos.length <= 2 ? E.grupos.join(" + ") : E.grupos.length + " subcategorias"}` : "");
+    const partes = [];
+    try {
+      for (const sup of ["LESTE", "INTERIOR"]) {
+        E.sups = [sup]; E.cidades = [];
+        montaFiltros(); mostraAba("resumo"); await quadro();
+        const k = [...$("kpis").children], acha = (re) => k.find((x) => re.test(x.querySelector("span").textContent));
+        const orc = acha(/Orçado mensal/i), real = acha(/Arrecadação nos dias/i);
+        partes.push({ sup, orc: orc ? [orc.querySelector("b").textContent.trim(), orc.querySelector("small").textContent.trim()] : null,
+          real: [real.querySelector("b").textContent.trim(), `dias úteis ${rotuloSel(selCalc())} de ${cal.uteis}`],
+          titulo: $("tituloOrc").textContent, T: lerTabelaTela("tOrc") });
+      }
+    } finally {
+      E.sups = antes.sups; E.cidades = antes.cidades; montaFiltros(); mostraAba(antes.aba); desenha();
+    }
+    const ppt = new window.PptxGenJS();
+    ppt.layout = "LAYOUT_WIDE";                         // 13,33 × 7,5 pol.
+    ppt.title = `Arrecadação — Leste e Interior — ${C.rotuloMes(E.mes)}`;
+    const F = "Calibri", s = ppt.addSlide();
+    s.background = { color: "FFFFFF" };
+    // como o slide da apresentação: "Arrecadação" à esquerda e o mês (Nov/26) em itálico à direita; Leste e depois Interior
+    const rm = C.rotuloMes(E.mes), mesCurto = rm.charAt(0).toUpperCase() + rm.slice(1).replace(/\/\d\d(\d\d)$/, "/$1");
+    s.addText("Arrecadação", { x: 0.5, y: 0.2, w: 8, h: 0.75, fontFace: "Arial", fontSize: 40, bold: true, color: "14219C", margin: 0, valign: "middle" });
+    s.addText(mesCurto, { x: 9.8, y: 0.12, w: 3.1, h: 0.6, fontFace: "Times New Roman", fontSize: 30, italic: true, color: "14219C", align: "right", margin: 0, valign: "middle" });
+    s.addNotes(`Arrecadação — ${detalhe}`);
+    const W = 6.0;
+    partes.forEach((p, i) => {
+      const x = 0.5 + i * (W + 0.33), cor = p.sup === "LESTE" ? "16A5B8" : AP.tit, corNum = "000000";
+      s.addText(nomeSup(p.sup).toUpperCase(), { x, y: 1.2, w: 1.45, h: 0.36, fill: { color: cor }, line: { color: cor }, fontFace: F, fontSize: 14, bold: true, color: "FFFFFF", align: "center", valign: "middle", margin: 0 });
+      [["ORÇADO MENSAL", p.orc], ["Realizado", p.real]].forEach(([t, v], j) => {
+        if (!v) return;
+        const kx = x + j * (W / 2 + 0.08), kw = W / 2 - 0.08;
+        s.addShape(ppt.ShapeType.roundRect, { x: kx, y: 1.68, w: kw, h: 0.95, rectRadius: 0.06, fill: { color: "FFFFFF" }, line: { color: AP.borda, width: 0.75 } });
+        s.addText(t, { x: kx + 0.14, y: 1.74, w: kw - 0.28, h: 0.22, fontFace: F, fontSize: 9.5, bold: true, color: AP.cinza, margin: 0, valign: "middle" });
+        s.addText(v[0], { x: kx + 0.14, y: 1.95, w: kw - 0.28, h: 0.36, fontFace: F, fontSize: 22, bold: true, color: cor, margin: 0, valign: "middle" });
+        s.addText(v[1], { x: kx + 0.14, y: 2.32, w: kw - 0.28, h: 0.26, fontFace: F, fontSize: 8.5, color: AP.cinza, margin: 0, valign: "top", fit: "shrink" });
+      });
+      s.addText(p.titulo, { x, y: 2.72, w: W, h: 0.26, fontFace: F, fontSize: 13, bold: true, color: AP.tit, margin: 0, valign: "middle" });
+      const T = p.T, n = T.linhas.length + 1, rowH = Math.min(0.2, 4.3 / n), fs = rowH >= 0.19 ? 8.5 : rowH >= 0.16 ? 7.5 : 7;
+      const borda = { type: "solid", pt: 0.5, color: AP.borda }, k = T.cab.length;
+      const colW = k === 6 ? [1.35, 0.6, 1.05, 1.15, 0.95, 0.9] : [W * 0.5, W * 0.15, W * 0.35].slice(0, k);
+      const cab = T.cab.map((t, j) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: cor }, align: "center", fontSize: fs } }));
+      const corpo = T.linhas.map((l, r) => l.cells.map((c, j) => ({ text: c.t, options: { fill: { color: l.total ? AP.total : r % 2 ? AP.zebra : "FFFFFF" },
+        color: c.neg ? AP.neg : j === 0 ? "000000" : corNum, bold: l.total, italic: l.desc, align: j === 1 ? "center" : j === 0 ? "left" : "right" } })));
+      s.addTable([cab, ...corpo], { x, y: 3.0, w: W, colW, rowH, fontFace: F, fontSize: fs, border: borda, valign: "middle", margin: [0, 0.05, 0, 0.05], autoPage: false });
+    });
+    await ppt.writeFile({ fileName: `Arrecadacao_Leste_e_Interior_${E.mes}.pptx` });
+    toast(`PowerPoint <b>Arrecadação — Leste e Interior</b> baixado, com as tabelas editáveis.`);
+  }
   async function prints(tipo) {
     if (tipo === "apresentacao") { await geraApresentacao(); return; }
+    if (tipo === "pptxsups") { await geraSlideSupsPptx(); return; }
     if (tipo === "slidefech" || tipo === "slideparc") {
       const rot = tipo === "slidefech" ? "Fechamento" : "Parcial";
       const imagem = comAbas(async () => pngDe(await fotoSlideSups(rot)));
