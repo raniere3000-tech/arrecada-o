@@ -3822,7 +3822,7 @@
     tabs.forEach((t, i) => {
       // várias tabelas no quadro: cada aba com o título mais próximo acima da tabela (ou "título 1", "título 2"…)
       const acima = [...q.querySelectorAll("h2, h3, h4, .op-top-tit, summary")].filter((h) => h.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
-      let nome = (tabs.length > 1 ? (acima ? acima.textContent.replace(/⬇ Excel/, "").replace(/\s+/g, " ").trim() : "") || `${titulo} ${i + 1}` : titulo)
+      let nome = (tabs.length > 1 ? (acima ? acima.textContent.replace(/⬇ Excel|📋 Copiar/g, "").replace(/\s+/g, " ").trim() : "") || `${titulo} ${i + 1}` : titulo)
         .replace(/[\\/?*[\]:]/g, " ").slice(0, 31).trim() || `Tabela ${i + 1}`;
       while (usados.has(nome)) nome = nome.slice(0, 28) + " " + (i + 1);
       usados.add(nome);
@@ -3841,11 +3841,71 @@
       if (q.parentElement.closest("#area .card")) continue;          // quadro dentro de quadro: o de fora baixa tudo
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn-excel sem-pdf"; b.textContent = "⬇ Excel"; b.title = "Baixar a tabela completa deste quadro em Excel (valores exatos, todas as linhas)";
+      const cp = document.createElement("button");
+      cp.type = "button"; cp.className = "btn-copiar sem-pdf"; cp.textContent = "📋 Copiar";
+      cp.title = "Copiar a tabela deste quadro como está na tela, para colar como tabela no Excel, PowerPoint, Word, e-mail ou Teams";
       const h = q.querySelector(":scope > h2, :scope > summary > h2");
-      if (q.classList.contains("op-folha")) { const a = q.parentElement.querySelector(".op-acoes"); if (a && !a.querySelector(".btn-excel")) { b.classList.add("btn"); a.appendChild(b); b.dataset.alvo = "opFolha"; } continue; }
-      if (h) h.appendChild(b); else q.prepend(b);
+      if (q.classList.contains("op-folha")) { const a = q.parentElement.querySelector(".op-acoes"); if (a && !a.querySelector(".btn-excel")) { b.classList.add("btn"); cp.classList.add("btn"); a.append(b, cp); b.dataset.alvo = cp.dataset.alvo = "opFolha"; } continue; }
+      if (h) h.append(b, cp); else q.prepend(b, cp);
     }
   }
+  // ===== "📋 Copiar": a tabela do quadro como está na tela (só as linhas visíveis, com cores, negrito e alinhamento), em HTML
+  // (cola como tabela no Excel, PowerPoint, Word, Outlook e Teams) e em texto com tabulações (cola em células em qualquer lugar)
+  const visivel = (el) => el.getClientRects().length > 0;
+  const corCss = (c) => (!c || c === "transparent" || /rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c) ? "" : c);
+  function htmlDaTabela(t) {
+    const linhas = [], txt = [];
+    for (const tr of t.rows) {
+      if (!visivel(tr)) continue;
+      const cs = [...tr.cells].filter((c) => c.style.display !== "none"), tl = [];
+      const tds = cs.map((c) => {
+        const st = getComputedStyle(c), texto = (c.innerText || c.textContent).replace(/[▸▾]/g, "").replace(/\s+/g, " ").trim(), th = c.tagName === "TH";
+        const fundo = corCss(st.backgroundColor) || corCss(getComputedStyle(tr).backgroundColor);
+        tl.push(texto, ...Array(Math.max(0, (c.colSpan || 1) - 1)).fill(""));
+        const estilo = [`border:1px solid #c9d3dd`, `padding:2px 6px`, `text-align:${st.textAlign === "start" ? "left" : st.textAlign}`, `color:${st.color}`,
+          `font-weight:${+st.fontWeight >= 600 || th || (c.querySelector("b, strong") && c.querySelector("b, strong").textContent.trim() === texto) ? "bold" : "normal"}`, st.fontStyle === "italic" ? "font-style:italic" : "", fundo ? `background:${fundo}` : "", "white-space:nowrap"].filter(Boolean).join(";");
+        const span = (c.colSpan > 1 ? ` colspan="${c.colSpan}"` : "") + (c.rowSpan > 1 ? ` rowspan="${c.rowSpan}"` : "");
+        return `<${th ? "th" : "td"}${span} style="${estilo}">${esc(texto)}</${th ? "th" : "td"}>`;
+      });
+      linhas.push(`<tr>${tds.join("")}</tr>`); txt.push(tl.join("\t"));
+    }
+    return { html: `<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt">${linhas.join("")}</table>`, txt: txt.join("\r\n") };
+  }
+  async function copiaQuadro(q) {
+    const tabs = [...q.querySelectorAll("table")].filter((t) => t.rows.length && visivel(t));
+    if (!tabs.length) { toast("Esse quadro ainda não tem tabela para copiar.", true); return; }
+    const partes = tabs.map((t) => {
+      const acima = tabs.length > 1 ? [...q.querySelectorAll("h3, h4, .op-top-tit")].filter((h) => h.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING).pop() : null;
+      const tit = acima ? acima.textContent.replace(/⬇ Excel|📋 Copiar/g, "").replace(/\s+/g, " ").trim() : "";
+      return { tit, ...htmlDaTabela(t) };
+    });
+    const html = `<meta charset="utf-8"><div>${partes.map((p) => (p.tit ? `<p style="font-family:Calibri,Arial;font-weight:bold;margin:8px 0 4px">${esc(p.tit)}</p>` : "") + p.html).join("<br>")}</div>`;
+    const txt = partes.map((p) => (p.tit ? p.tit + "\r\n" : "") + p.txt).join("\r\n\r\n");
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([txt], { type: "text/plain" }) })]);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) {                                             // navegador sem a API: copia selecionando uma cópia escondida
+      const d = document.createElement("div");
+      d.contentEditable = "true"; d.style.cssText = "position:fixed;left:-99999px;top:0"; d.innerHTML = html;
+      document.body.appendChild(d);
+      const r = document.createRange(); r.selectNodeContents(d);
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      sel.removeAllRanges(); d.remove();
+    }
+    const n = partes.reduce((s, p) => s + p.txt.split("\r\n").length, 0);
+    toast(ok ? `Tabela copiada (${fmt(n)} linhas). Cole com <b>Ctrl+V</b> no Excel, PowerPoint, Word ou e-mail.` : "O navegador não deixou copiar. Use o ⬇ Excel.", !ok);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".btn-copiar");
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    copiaQuadro(b.dataset.alvo ? $(b.dataset.alvo) : b.closest(".card, .op-folha"));
+  }, true);
   document.addEventListener("click", (e) => {
     const b = e.target.closest(".btn-excel");
     if (!b) return;

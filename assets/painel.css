@@ -561,6 +561,9 @@ table.op-tab tr.op-desc td { color:#64748b; font-style:italic; }
 /* botão "⬇ Excel" de cada quadro */
 .btn-excel { margin-left: 10px; padding: 3px 9px; font: inherit; font-size: 11.5px; font-weight: 600; color: #1f6f43; background: #eef8f1; border: 1px solid #b9dcc6; border-radius: 6px; cursor: pointer; white-space: nowrap; vertical-align: middle; }
 .btn-excel:hover { background: #dff1e6; }
+.btn-copiar { margin-left: 6px; padding: 3px 9px; font: inherit; font-size: 11.5px; font-weight: 600; color: #1A2740; background: #eef3f8; border: 1px solid #c3d1de; border-radius: 6px; cursor: pointer; white-space: nowrap; vertical-align: middle; }
+.btn-copiar:hover { background: #dde7f1; }
+.card > .btn-copiar { float: right; margin: 0 0 6px 6px; }
 .card > .btn-excel { float: right; margin: 0 0 6px 10px; }
 body.bi .btn-excel { color: #1f6f43; }
 
