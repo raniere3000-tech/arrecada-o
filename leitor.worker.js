@@ -872,19 +872,32 @@ async function processa(itens) {
     }
     return n;
   };
+  // Arquivo repetido (o mesmo CSV em duas subpastas, uma cópia "(1)", o diário de hoje salvo duas vezes): o mesmo mês com as
+  // mesmas linhas, o mesmo valor e o mesmo último crédito de outro arquivo da mesma base entra uma vez só, senão o painel dobra
+  const jaEntrou = new Map();                                     // "base|mês|assinatura" → arquivo que entrou
+  const assinatura = (X) => { let v = 0; for (let i = 0; i < X.V.valor.length; i++) v += X.V.valor[i]; return `${X.linhas}|${Math.round(v * 100)}|${X.ultimoCredito}`; };
+  const repetido = (a, exp, base, m) => {
+    const k = `${base}|${m}|${assinatura(exp.meses[m])}`, outro = jaEntrou.get(k);
+    if (outro && outro !== a) { (a.repetidoDe = a.repetidoDe || new Set()).add(outro.rel); return true; }
+    jaEntrou.set(k, a); return false;
+  };
   const nAcum = contaLinhas(acumuladas), nDiaria = contaLinhas(diarias);
   for (const a of diarias) {
     if (!exportados.has(a)) continue;
     const exp = exportados.get(a), base = C.supPrincipal(exp);
-    const r = agregador.junta(exp, (m) => (nDiaria.get(base + "|" + m) || 0) >= (nAcum.get(base + "|" + m) || 0));
+    const r = agregador.junta(exp, (m) => (nDiaria.get(base + "|" + m) || 0) >= (nAcum.get(base + "|" + m) || 0) && !repetido(a, exp, base, m));
     r.meses.forEach((m) => { mesesDiaria.add(m); diariaDaBase.add(base + "|" + m); });
     Object.assign(a, { registros: r.linhas, meses: r.meses, puladas: r.puladas, base });
   }
   for (const a of acumuladas) {
     if (!exportados.has(a)) continue;
     const exp = exportados.get(a), base = C.supPrincipal(exp);
-    const r = agregador.junta(exp, (m) => !diariaDaBase.has(base + "|" + m));
+    const r = agregador.junta(exp, (m) => !diariaDaBase.has(base + "|" + m) && !repetido(a, exp, base, m));
     Object.assign(a, { registros: r.linhas, meses: r.meses, puladas: r.puladas, base });
+  }
+  for (const a of [...diarias, ...acumuladas]) if (a.repetidoDe) {
+    a.motivo = [a.motivo, `repetido: os mesmos dados de ${[...a.repetidoDe].join(", ")} — entrou uma vez só`].filter(Boolean).join("; ");
+    a.repetidoDe = [...a.repetidoDe];
   }
   // arquivos de cada mês, para a extração da base (aba Base): o mês do arquivo diário sai só dele
   fontes = { diarias: diarias.filter((a) => a.meses), acumuladas: acumuladas.filter((a) => a.meses), mesesDiaria };
