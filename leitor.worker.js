@@ -868,19 +868,43 @@ async function processa(itens) {
     for (const a of lista) {
       if (!exportados.has(a)) continue;
       const exp = exportados.get(a), b = C.supPrincipal(exp);
-      for (const [m, X] of Object.entries(exp.meses)) n.set(b + "|" + m, (n.get(b + "|" + m) || 0) + X.linhas);
+      for (const [m, X] of Object.entries(exp.meses)) if (!fora.has(a.rel + "|" + m)) n.set(b + "|" + m, (n.get(b + "|" + m) || 0) + X.linhas);
     }
     return n;
   };
-  // Arquivo repetido (o mesmo CSV em duas subpastas, uma cópia "(1)", o diário de hoje salvo duas vezes): o mesmo mês com as
-  // mesmas linhas, o mesmo valor e o mesmo último crédito de outro arquivo da mesma base entra uma vez só, senão o painel dobra
-  const jaEntrou = new Map();                                     // "base|mês|assinatura" → arquivo que entrou
-  const assinatura = (X) => { let v = 0; for (let i = 0; i < X.V.valor.length; i++) v += X.V.valor[i]; return `${X.linhas}|${Math.round(v * 100)}|${X.ultimoCredito}`; };
-  const repetido = (a, exp, base, m) => {
-    const k = `${base}|${m}|${assinatura(exp.meses[m])}`, outro = jaEntrou.get(k);
-    if (outro && outro !== a) { (a.repetidoDe = a.repetidoDe || new Set()).add(outro.rel); return true; }
-    jaEntrou.set(k, a); return false;
+  // Arquivo repetido ou versão antiga do mesmo relatório (o mesmo CSV em duas subpastas, uma cópia "(1)", o diário de ontem
+  // esquecido ao lado do de hoje): dois arquivos da mesma base com o mesmo mês e algum dia útil com exatamente o mesmo valor
+  // são o mesmo relatório. Desse mês entra só o mais novo (último crédito, depois mais linhas, depois data do arquivo); senão
+  // o painel soma os dois e dobra. Relatórios de regiões diferentes não coincidem centavo a centavo num dia inteiro.
+  const fora = new Set();                                         // arquivo|mês que não entra
+  const diasDe = (X) => {
+    const d = new Map();
+    for (let i = 0; i < X.V.k.length; i++) {
+      const k = X.V.k[i], vi = k % C.MAX_VENC_, t = (k - vi) / C.MAX_VENC_, c = t % C.MAX_COMBOS_, o = (t - c) / C.MAX_COMBOS_;
+      if (o > 0) d.set(o, (d.get(o) || 0) + X.V.valor[i]);
+    }
+    for (const [o, v] of d) d.set(o, Math.round(v * 100));
+    return d;
   };
+  {
+    const lista = [];
+    for (const a of [...diarias, ...acumuladas]) {
+      if (!exportados.has(a)) continue;
+      const exp = exportados.get(a), base = C.supPrincipal(exp);
+      for (const [m, X] of Object.entries(exp.meses)) lista.push({ a, base, m, X, dias: diasDe(X) });
+    }
+    const maisNovo = (p, q) => (p.X.ultimoCredito !== q.X.ultimoCredito ? p.X.ultimoCredito > q.X.ultimoCredito
+      : p.X.linhas !== q.X.linhas ? p.X.linhas > q.X.linhas : p.a.file.lastModified >= q.a.file.lastModified);
+    const mesmo = (p, q) => { for (const [o, v] of p.dias) if (v > 0 && q.dias.get(o) === v) return true; return false; };
+    for (let x = 0; x < lista.length; x++) for (let y = x + 1; y < lista.length; y++) {
+      const p = lista[x], q = lista[y];
+      if (p.a === q.a || p.base !== q.base || p.m !== q.m || p.a.tipo !== q.a.tipo || !mesmo(p, q)) continue;
+      const [fica, sai] = maisNovo(p, q) ? [p, q] : [q, p];
+      fora.add(sai.a.rel + "|" + sai.m);
+      (sai.a.repetidoDe = sai.a.repetidoDe || new Set()).add(fica.a.rel);
+    }
+  }
+  const repetido = (a, exp, base, m) => fora.has(a.rel + "|" + m);
   const nAcum = contaLinhas(acumuladas), nDiaria = contaLinhas(diarias);
   for (const a of diarias) {
     if (!exportados.has(a)) continue;
@@ -896,7 +920,7 @@ async function processa(itens) {
     Object.assign(a, { registros: r.linhas, meses: r.meses, puladas: r.puladas, base });
   }
   for (const a of [...diarias, ...acumuladas]) if (a.repetidoDe) {
-    a.motivo = [a.motivo, `repetido: os mesmos dados de ${[...a.repetidoDe].join(", ")} — entrou uma vez só`].filter(Boolean).join("; ");
+    a.motivo = [a.motivo, `versão repetida ou mais antiga de ${[...a.repetidoDe].join(", ")} (o mesmo relatório): os meses em comum entram só do mais novo`].filter(Boolean).join("; ");
     a.repetidoDe = [...a.repetidoDe];
   }
   // arquivos de cada mês, para a extração da base (aba Base): o mês do arquivo diário sai só dele
