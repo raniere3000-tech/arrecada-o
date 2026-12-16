@@ -2811,12 +2811,12 @@
   $("biLigs").addEventListener("input", () => { const n = ligsDoTexto($("biLigs").value).length; $("biQtdLigs").textContent = n ? `${fmt(n)} matrícula${n === 1 ? "" : "s"}` : ""; });
   let biCompletaPedida = false;
   function baixaBIMatriculas(completa) {
-    const ms = completa ? [...E.res.dados.meses] : mesesDoBI();
+    const ms = mesesDoBI();                             // a base completa também só leva os meses marcados no filtro Mês
     if (!ms.length) { toast("Marque pelo menos um mês.", true); return; }
     const ligs = completa ? [] : ligsDoTexto($("biLigs").value);
     biCompletaPedida = !!completa;
     $("biBaixar").disabled = true; $("biCompleta").disabled = true; $("biMatResultado").innerHTML = "";
-    $("biStatus").textContent = completa ? "Montando a base completa por matrícula (pode levar alguns minutos)…" : "Montando por matrícula…";
+    $("biStatus").textContent = completa ? `Montando a base completa por matrícula de ${ms.map(C.rotuloMes).join(", ")} (pode levar alguns minutos)…` : "Montando por matrícula…";
     worker.postMessage({ tipo: "bimatriculas", id: ++idBIMat, mis: ms.map(idxMes), misAnt: ms.map((m) => idxMes(C.mesAnterior(m))), meses: ms,
       marcas: completa ? C.marcaCombos(E.res.dados, {}) : marcas(), sel: completa ? C.mascaraAte(C.MAX_DIA, true) : selCalc(), ligs: ligs.length ? ligs : null, nomesSup: NOME_SUP, completa: !!completa });
   }
@@ -2825,8 +2825,8 @@
     if (m.id !== idBIMat) return;
     $("biBaixar").disabled = false; $("biCompleta").disabled = false;
     if (m.erro) { $("biStatus").textContent = "Erro: " + m.erro; return; }
-    const ms = biCompletaPedida ? [...E.res.dados.meses] : mesesDoBI();
-    const nome = biCompletaPedida ? `Base_completa_por_matricula_${ms[0]}_a_${ms[ms.length - 1]}.csv` : `Tabela_BI_por_matricula_${ms.length > 1 ? `${ms[0]}_a_${ms[ms.length - 1]}` : ms[0]}_${filtroTexto("_").replace(/[^\wÀ-ú+-]+/g, "_")}.csv`;
+    const ms = mesesDoBI();
+    const nome = biCompletaPedida ? `Base_completa_por_matricula_${ms.length > 1 ? `${ms[0]}_a_${ms[ms.length - 1]}` : ms[0]}.csv` : `Tabela_BI_por_matricula_${ms.length > 1 ? `${ms[0]}_a_${ms[ms.length - 1]}` : ms[0]}_${filtroTexto("_").replace(/[^\wÀ-ú+-]+/g, "_")}.csv`;
     $("biStatus").textContent = `${fmt(m.linhas)} linhas · ${fmt(m.matriculas)} matrículas · ${rs(m.valor)}`
       + (m.naoEncontradas ? ` · ${fmt(m.naoEncontradas.length)} matrícula(s) da lista sem pagamento nos meses e dias marcados` : "");
     $("biMatResultado").innerHTML = `<div class="base-acoes"><button type="button" class="btn sec" id="biMatDeNovo">Baixar de novo (CSV)</button>`
